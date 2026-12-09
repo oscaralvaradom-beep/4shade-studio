@@ -234,7 +234,7 @@ function renderShelf() {
     $$('.card[data-frame] canvas', b).forEach((c, i) => pxCanvas(s.frames[i], s.w, s.h, true, c));
   } else if (S.ws === 'tiles' || S.ws === 'maps') {
     const u = tileUsage(), ss = solidSet();
-    hd.innerHTML = `<span class="t">Tileset</span><span class="m">${S.ws === 'maps' ? 'Clic para elegir pincel · arrastra un tile al mapa para soltarlo · doble clic para editarlo' : 'Clic para editar un tile'} · ${countTiles()} de 128 con dibujo</span>`;
+    hd.innerHTML = `<span class="t">Tileset</span><span class="m">${S.ws === 'maps' ? 'Clic para elegir pincel · arrastra un tile al mapa para soltarlo · doble clic para editarlo' : 'Clic para editar un tile'} · ${countTiles()} de 128 con dibujo · borde punteado = sin usar en ningún mapa · borde rojo = obstáculo</span>`;
     let h = '<div id="tileset">';
     for (let i = 0; i < 128; i++) h += `<canvas width="8" height="8" draggable="true" data-tile="${i}" class="${(S.ws === 'maps' ? S.brush : S.tile) === i ? 'on' : ''} ${u[i] ? '' : 'unused'} ${ss.has(i) ? 'solid' : ''}" title="Tile ${i}${u[i] ? ' · usado ' + u[i] + ' veces' : ' · sin usar'}${ss.has(i) ? ' · obstáculo' : ''}"></canvas>`;
     if (S.ws === 'maps') for (let i = 1; i < 49; i++) h += `<canvas width="8" height="8" draggable="true" data-tile="${128 + i}" class="${S.brush === 128 + i ? 'on' : ''}" title="Letra ${esc(C.TITLE_CHARS[i])}"></canvas>`;
