@@ -1515,9 +1515,14 @@ function openSplash() {
   let t = 0; const sc = $('#splashCv'), x = sc.getContext('2d'), W = 400, H = 144;
   let ts = 0; try { ts = +localStorage.getItem('4s.autosaveT') || 0; } catch (e) {}
   $('#spCont').disabled = !S.p; $('#spContInfo').textContent = S.p ? (S.p.title || '') : '';
-  const art = SPLASH_ART;
+  const greens = PALS[pal].c.slice(), hex2 = (h, al) => `rgba(${[1, 3, 5].map(i => parseInt(h.substr(i, 2), 16)).join(',')},${al})`;
+  let art = SPLASH_ART; const recolor = () => { // the art in the current palette's 4 shades
+    const c = document.createElement('canvas'); c.width = SPLASH_ART.width; c.height = SPLASH_ART.height; const q = c.getContext('2d'); q.drawImage(SPLASH_ART, 0, 0);
+    const id = q.getImageData(0, 0, c.width, c.height), d = id.data, src = [[202, 220, 161], [132, 148, 74], [66, 90, 57], [0, 33, 33]], dst = greens.map(h => [1, 3, 5].map(i => parseInt(h.substr(i, 2), 16)));
+    for (let i = 0; i < d.length; i += 4) { let b = 0, bd = 1e9; for (let k = 0; k < 4; k++) { const e = (d[i] - src[k][0]) ** 2 + (d[i + 1] - src[k][1]) ** 2 + (d[i + 2] - src[k][2]) ** 2; if (e < bd) { bd = e; b = k; } } d[i] = dst[b][0]; d[i + 1] = dst[b][1]; d[i + 2] = dst[b][2]; }
+    q.putImageData(id, 0, 0); art = c; };
+  if (SPLASH_ART.complete) recolor(); else SPLASH_ART.addEventListener('load', recolor, { once: true });
   const stars = Array.from({ length: 50 }, (_, i) => [(i * 53) % 250, (i * 31) % H, 1 + (i % 3)]);
-  const greens = ['#cadca1', '#84944a', '#425a39', '#002121'];
   const word = '4SHADE';
   const step = () => {
     if (!splashRun) return;
@@ -1526,8 +1531,8 @@ function openSplash() {
     x.fillStyle = greens[3]; x.fillRect(0, 0, W, H);
     // the art slides in from the right, then sits on the right half
     const ax = 240 + Math.round(Math.max(0, 1 - t / 45) ** 3 * 160);
-    if (art.complete) x.drawImage(art, ax, 0);
-    const g = x.createLinearGradient(ax - 2, 0, ax + 46, 0); g.addColorStop(0, greens[3]); g.addColorStop(1, 'rgba(0,33,33,0)'); x.fillStyle = g; x.fillRect(ax - 2, 0, 48, H);
+    if (art !== SPLASH_ART || art.complete) x.drawImage(art, ax, 0);
+    const g = x.createLinearGradient(ax - 2, 0, ax + 46, 0); g.addColorStop(0, greens[3]); g.addColorStop(1, hex2(greens[3], 0)); x.fillStyle = g; x.fillRect(ax - 2, 0, 48, H);
     stars.forEach(s => { s[1] = (s[1] + s[2] * 0.4) % H; x.fillStyle = greens[s[2]]; x.fillRect(s[0], s[1] | 0, 1, s[2] > 2 ? 1 : 2); });
     // four shade bars sweeping in
     for (let i = 0; i < 4; i++) { const p = Math.min(1, Math.max(0, (t - i * 8) / 30)); const e = 1 - Math.pow(1 - p, 3); x.fillStyle = greens[i]; x.fillRect(14 + i * 12, 38 + (1 - e) * 110, 9, 66); }

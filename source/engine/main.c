@@ -153,10 +153,13 @@ void lcd_isr(void) {
 }
 void vbl_isr(void) { // re-arm every frame, even when the game loop runs late
     uint8_t i = 0;
-    if (D[H_MBANK]) { uint8_t ob = _current_bank; SWITCH_ROM(D[H_MBANK]); mus_update(); SWITCH_ROM(ob); }
-    if (lfx) { SCX_REG = lfx_x[0]; SCY_REG = lfx_y[0]; i = lfx_nx[0]; LYC_REG = i == 200 ? 200 : i - 1; return; }
-    if (hud_top) LCDC_REG |= LCDCF_WINON;
-    if (ev_line[0] != 200) { while (ev_line[i] == 0 && i < 6) i++; ev_i = i; LYC_REG = ev_line[i]; }
+    // raster state first (it must be ready before line 0), then music with interrupts back on so LYC effects can cut in
+    if (lfx) { SCX_REG = lfx_x[0]; SCY_REG = lfx_y[0]; i = lfx_nx[0]; LYC_REG = i == 200 ? 200 : i - 1; }
+    else {
+        if (hud_top) LCDC_REG |= LCDCF_WINON;
+        if (ev_line[0] != 200) { while (ev_line[i] == 0 && i < 6) i++; ev_i = i; LYC_REG = ev_line[i]; }
+    }
+    if (D[H_MBANK]) { uint8_t ob = _current_bank; __asm__("ei"); SWITCH_ROM(D[H_MBANK]); mus_update(); SWITCH_ROM(ob); }
 }
 void frame_events(uint8_t main) { // called right after vsync
     uint8_t k;
