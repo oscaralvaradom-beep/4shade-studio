@@ -405,7 +405,7 @@ function titleFxSec() {
   return sec('Animación y demo', rowSel('Animación del logo', 'titleFx', C.LOGOFX, fx)
     + (fx && fx < 5 ? `<div class="row"><label>Filas del logo</label><div class="rv" style="gap:6px"><input type="number" data-k="logoTop" min="0" max="17" value="${st.logoTop | 0}" style="width:56px;flex:none"> a <input type="number" data-k="logoBot" min="1" max="18" value="${st.logoBot === undefined ? 10 : st.logoBot}" style="width:56px;flex:none"></div></div><div class="hint">Solo esa franja se anima; se marca en naranja sobre el mapa.</div>` : '')
     + rowRange('Demo tras', 'demo', 0, 30, st.demo | 0, ['Apagada'].concat(Array.from({ length: 30 }, (_, i) => (i + 1) + ' s')))
-    + ((st.demo | 0) ? rowSel('Stage de la demo', 'demoStage', S.p.stages.map((sg, i) => (i + 1) + '. ' + (sg.name || 'Stage')), Math.min(st.demoStage | 0, S.p.stages.length - 1)) + `<div class="hint">Si nadie toca nada en el título, la nave juega sola (dice DEMO, no guarda récord). Cualquier botón regresa al título.</div>` : ''));
+    + ((st.demo | 0) ? rowSel('Stage de la demo', 'demoStage', S.p.stages.map((sg, i) => (i + 1) + '. ' + (sg.name || 'Stage')).concat(['Aleatorio (cualquiera)']), (st.demoStage | 0) === 255 ? S.p.stages.length : Math.min(st.demoStage | 0, S.p.stages.length - 1)) + `<div class="hint">Si nadie toca nada en el título, la nave juega sola (dice DEMO, no guarda récord). Cualquier botón regresa al título.</div>` : ''));
 }
 function tilesetSec() {
   const st = ST(), own = !!st.tiles;
@@ -541,7 +541,7 @@ function setProp(k, v, live) {
     case 'efcad': case 'bfcad': fireObj(k).cad = CADS[n]; break; case 'efn': case 'bfn': fireObj(k).n = n; break;
     case 'effan': case 'bffan': fireObj(k).fan = n; break; case 'efgap': case 'bfgap': fireObj(k).gap = n; break;
     case 'trans': st.trans = n; break;
-    case 'titleFx': st.titleFx = n; break; case 'splashFx': st.splashFx = n; break; case 'logoTop': st.logoTop = Math.max(0, Math.min(17, n)); break; case 'logoBot': st.logoBot = Math.max(1, Math.min(18, n)); break; case 'demo': st.demo = n; break; case 'demoStage': st.demoStage = n; break; case 'transSpd': st.transSpd = 2 - n; break;
+    case 'titleFx': st.titleFx = n; break; case 'splashFx': st.splashFx = n; break; case 'logoTop': st.logoTop = Math.max(0, Math.min(17, n)); break; case 'logoBot': st.logoBot = Math.max(1, Math.min(18, n)); break; case 'demo': st.demo = n; break; case 'demoStage': st.demoStage = n >= S.p.stages.length ? 255 : n; break; case 'transSpd': st.transSpd = 2 - n; break;
     case 'edrop': p.enemies[S.enemy].drop = n; break; case 'eitem': p.enemies[S.enemy].dropItem = n; break;
     case 'fireMode': st.fireMode = n; break;
     case 'bossArt': { const sg = ST(); if (n && !sg.bossF) { sg.bossF = S.p.sprites.bossF.map(f => f.slice()); sg.bparts = (S.p.sprites.bparts || []).map(f => f.slice()); toast('Jefe propio creado para este stage (copia del actual)'); } else if (!n && sg.bossF) { delete sg.bossF; delete sg.bparts; toast('Vuelve al jefe compartido (Ctrl+Z para recuperar el propio)'); } break; }

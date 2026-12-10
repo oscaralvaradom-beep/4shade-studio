@@ -91,7 +91,8 @@ extern uint8_t demo;
 uint8_t autopilot(void) BANKED;
 extern uint8_t latmid, fwdmax, px, py, e_st[], pdead;
 extern uint16_t boss_x, e_x[], e_y[], eb_x[], eb_y[];
-extern uint8_t lfx, lfx_x[160], lfx_y[160], lfx_nx[160];
+extern uint8_t lfx_a[480], lfx_b[480];
+extern uint8_t lfx, lfx_swap, *lF, *lB;
 #define H_TITLEFX 105
 #define H_SPLASHFX 106
 #define H_LOGOTOP 107

@@ -144,17 +144,18 @@ void load_col(uint8_t c) {
     for (r = 0; r < 18; r++) if (rowstream[r]) set_bkg_tile_xy(c & 31, r, m[r]);
 }
 uint8_t ev_i, ev_line[7], ev_k[7], hud_top; // LYC events: band index -> SCX, 0xFF -> window off
-uint8_t lfx, lfx_x[160], lfx_y[160], lfx_nx[160]; // per-line scroll tables for title/splash logo effects; nx = next line that changes
+uint8_t lfx, lfx_swap, lfx_a[480], lfx_b[480]; // per-line scroll tables (x, y, next changing line), double-buffered:
+uint8_t *lF, *lB; // the ISR reads F, the game writes B, vblank swaps
 void lcd_isr(void) {
     uint8_t k;
-    if (lfx) { k = LY_REG + 1; while (STAT_REG & 3); SCX_REG = lfx_x[k]; SCY_REG = lfx_y[k]; k = lfx_nx[k]; LYC_REG = k == 200 ? 200 : k - 1; return; }
+    if (lfx) { uint8_t x, y, *p; p = lF + (uint8_t)(LY_REG + 1); x = p[0]; y = p[160]; k = p[320]; while (STAT_REG & 3); SCX_REG = x; SCY_REG = y; LYC_REG = k == 200 ? 200 : k - 1; return; }
     do { k = ev_k[ev_i]; if (k == 0xFF) LCDC_REG &= ~LCDCF_WINON; else SCX_REG = band_scx[k]; ev_i++; } while (ev_line[ev_i] == LYC_REG);
     LYC_REG = ev_line[ev_i];
 }
 void vbl_isr(void) { // re-arm every frame, even when the game loop runs late
     uint8_t i = 0;
     // raster state first (it must be ready before line 0), then music with interrupts back on so LYC effects can cut in
-    if (lfx) { SCX_REG = lfx_x[0]; SCY_REG = lfx_y[0]; i = lfx_nx[0]; LYC_REG = i == 200 ? 200 : i - 1; }
+    if (lfx) { if (lfx_swap) { uint8_t *t = lF; lF = lB; lB = t; lfx_swap = 0; } SCX_REG = lF[0]; SCY_REG = lF[160]; i = lF[320]; LYC_REG = i == 200 ? 200 : i - 1; }
     else {
         if (hud_top) LCDC_REG |= LCDCF_WINON;
         if (ev_line[0] != 200) { while (ev_line[i] == 0 && i < 6) i++; ev_i = i; LYC_REG = ev_line[i]; }
@@ -679,7 +680,7 @@ void main(void) {
         stage = 0;
         { uint8_t r = title();
           if (r == 2) { // demo
-              uint16_t hs = hiscore; stage = D[H_DEMOST]; if (stage >= nstages) stage = 0;
+              uint16_t hs = hiscore; stage = D[H_DEMOST]; if (stage >= nstages) { static uint8_t dn; dn += 3; stage = DIV_REG + dn; while (stage >= nstages) stage -= nstages; } // 255 = random (DIV alone repeats after power-on)
               demo = 1; demo_t = 0; demo_j = 0; play(); stop_parallax(); demo = 0; hiscore = hs; continue;
           }
           if (r) save_resume(); else story(); }

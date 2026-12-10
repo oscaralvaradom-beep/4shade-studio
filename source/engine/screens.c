@@ -78,9 +78,10 @@ static void allpal(uint8_t v); static void fullpal(void); static uint8_t shade(u
 // ---- logo effects: 1 drop, 2 drop + bounce, 3 blinds, 4 wave, 5 flash, 6 pulse
 static const int8_t wsin[32] = { 0,1,1,2,2,2,3,3,3,3,3,2,2,2,1,1,0,-1,-1,-2,-2,-2,-3,-3,-3,-3,-3,-2,-2,-2,-1,-1 };
 static uint8_t lfx_fx, lfx_y0, lfx_y1, lfx_t;
-static void lfx_stop(void) { if (lfx) { lfx = 0; STAT_REG = 0x40; LYC_REG = 200; SCX_REG = 0; SCY_REG = 0; } if (lfx_fx >= 5) fullpal(); lfx_fx = 0; }
+static void lfx_stop(void) { lfx_swap = 0; if (lfx) { lfx = 0; STAT_REG = 0x40; LYC_REG = 200; SCX_REG = 0; SCY_REG = 0; } if (lfx_fx >= 5) fullpal(); lfx_fx = 0; }
 static void lfx_frame(void) {
     uint8_t l, t = lfx_t, y0 = lfx_y0, y1 = lfx_y1, fx = lfx_fx, dd = 0, mm, x, pm = 0, rs = 0;
+    uint8_t *X = lB; // x at +0, y at +160, next-change line at +320
     if (fx == 5) { uint8_t p = t & 127; if (p < 4 || (p >= 8 && p < 12)) allpal(0); else fullpal(); }
     else if (fx == 6) { uint8_t p = t & 63; BGP_REG = p < 24 ? shade(D[H_BGP], p < 8 ? 2 : p < 16 ? 1 : 2, 0) : D[H_BGP]; }
     if (fx > 4 || !fx) return;
@@ -88,17 +89,20 @@ static void lfx_frame(void) {
         if (t < 32) { uint8_t h0 = y1 > 104 ? 104 : y1; dd = h0 - (uint8_t)(((uint16_t)h0 * t * t) >> 10); }
         else if (fx == 2) { uint8_t b = t - 32; if (b < 16) dd = (b * (16 - b)) / 5; else if (b < 24) { b -= 16; dd = (b * (8 - b)) >> 2; } }
     }
-    for (l = 0; l < 144; l++) {
+    for (l = 0; l < 144; l++, X++) {
         x = 0; mm = 0;
         if (fx == 4) { if (l >= y0 && l < y1) x = (uint8_t)wsin[(l + t) & 31]; }
         else if (fx == 3) { if (l >= y0 && l < y1 && l >= y0 + (t << 1)) mm = 1; }
-        else if (l < y1 && dd) { uint8_t m2 = l + dd; if (m2 >= y0 && m2 < y1) { lfx_y[l] = dd; lfx_x[l] = 0; continue; } if (l >= y0) mm = 1; }
-        lfx_x[l] = x; if (mm && !pm) rs = l; lfx_y[l] = mm ? (uint8_t)(144 - rs) : 0; // mm: blank map rows 18-31
+        else if (l < y1 && dd) { uint8_t m2 = l + dd; if (m2 >= y0 && m2 < y1) { X[160] = dd; *X = 0; continue; } if (l >= y0) mm = 1; }
+        *X = x; if (mm && !pm) rs = l; X[160] = mm ? (uint8_t)(144 - rs) : 0; // mm: blank map rows 18-31
         pm = mm;
     }
-    { uint8_t n = 200; for (l = 144; l > 0; l--) { lfx_nx[l] = n; if (lfx_x[l] != lfx_x[l - 1] || lfx_y[l] != lfx_y[l - 1]) n = l; } lfx_nx[0] = n; lfx_nx[144] = 200; }
+    *X = 0; X[160] = 0;
+    { uint8_t n = 200; for (l = 144; l; l--, X--) { X[320] = n; if (*X != X[-1] || X[160] != X[159]) n = l; } X[320] = n; lB[464] = 200; }
+    lfx_swap = 1; // ready: vblank shows it
 }
 static void lfx_start(uint8_t fx, uint8_t y0, uint8_t y1) {
+    lF = lfx_a; lB = lfx_b; lfx_swap = 0; lF[320] = 200;
     lfx_fx = fx; lfx_y0 = y0; lfx_y1 = y1; lfx_t = 0;
     if (!fx) return;
     lfx_frame();
