@@ -1311,7 +1311,34 @@ async function saveFile(name, bytes, mime) {
 }
 const fname = () => (S.p.title || 'juego').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'juego';
 function exportROM() { const rom = C.buildROM(ROM_TEMPLATE, S.p); saveFile(fname() + '.gb', rom, 'application/octet-stream'); }
-function exportProject() { saveFile(fname() + '.4shade.json', new TextEncoder().encode(JSON.stringify(S.p)), 'application/json'); }
+// PC (Chrome/Edge): "Guardar como" opens the normal save window (folder + name); after that Ctrl S overwrites that same file.
+// The version it replaces is kept as the one backup, inside the editor ("Abrir respaldo anterior").
+let saveFH = null;
+const fsOK = () => !downloads && typeof window.showSaveFilePicker === 'function';
+const PICK = { types: [{ description: 'Proyecto 4Shade', accept: { 'application/json': ['.json'] } }], id: '4shade' };
+async function fhWrite(bytes) {
+  let ok = 'granted'; try { ok = await saveFH.queryPermission({ mode: 'readwrite' }); if (ok !== 'granted') ok = await saveFH.requestPermission({ mode: 'readwrite' }); } catch (e) {}
+  if (ok !== 'granted') throw new Error('perm');
+  try { const old = await (await saveFH.getFile()).text(); if (old) { localStorage.setItem('4s.savebak', old); localStorage.setItem('4s.savebakN', saveFH.name); localStorage.setItem('4s.savebakT', String(Date.now())); } } catch (e) {}
+  const w = await saveFH.createWritable(); await w.write(bytes); await w.close();
+}
+async function exportProject(asNew) {
+  const name = fname() + '.4shade.json', bytes = new TextEncoder().encode(JSON.stringify(S.p));
+  if (!fsOK()) { saveFile(name, bytes, 'application/json'); return; }
+  if (asNew || !saveFH) { try { saveFH = await window.showSaveFilePicker(Object.assign({ suggestedName: saveFH ? saveFH.name : name }, PICK)); } catch (e) { if (e && e.name === 'AbortError') toast('Guardado cancelado'); else saveFile(name, bytes, 'application/json'); return; } }
+  try { await fhWrite(bytes); toast('Guardado: ' + saveFH.name); } catch (e) { saveFH = null; toast('No se pudo escribir el archivo: elige dónde guardar otra vez', 4000); }
+}
+async function openProject() {
+  if (!fsOK() || typeof window.showOpenFilePicker !== 'function') { $('#openFile').click(); return; }
+  let h; try { [h] = await window.showOpenFilePicker(PICK); } catch (e) { return; }
+  try { const p = JSON.parse(await (await h.getFile()).text()); if (!p.sprites || !(p.map || p.stages)) throw new Error('formato'); commit(); S.p = normalize(p); saveFH = h; afterLoad(true); closeModals(); toast('Proyecto abierto: ' + h.name); }
+  catch (err) { toast('Ese archivo no es un proyecto de 4Shade Studio (.4shade.json)', 4000); }
+}
+function openBackup() {
+  let t = null, n = '', w = 0; try { t = localStorage.getItem('4s.savebak'); n = localStorage.getItem('4s.savebakN') || ''; w = +localStorage.getItem('4s.savebakT') || 0; } catch (e) {}
+  if (!t) { toast('Todavía no hay respaldo: se crea la segunda vez que guardas'); return; }
+  try { const p = JSON.parse(t); commit(); S.p = normalize(p); saveFH = null; afterLoad(true); closeModals(); toast('Respaldo abierto (' + n + (w ? ', ' + new Date(w).toLocaleString() : '') + '). Al guardar te pregunto dónde.', 5000); } catch (e) { toast('El respaldo está dañado'); }
+}
 function saveProject() { if (cloud) cloudSave(); else exportProject(); }
 function restorePrev() {
   let t = null; try { t = localStorage.getItem('4s.autosave.prev') || localStorage.getItem('4s.autosave.unread'); } catch (e) {}
@@ -1325,7 +1352,7 @@ $('#openFile').addEventListener('change', async e => {
 });
 function normalize(p) { C.migrate(p); C.migrateSprites(p); const d = C.sampleProject(); for (const k of Object.keys(d)) if (p[k] === undefined) p[k] = d[k]; for (const k of Object.keys(d.settings)) if (p.settings[k] === undefined) p.settings[k] = d.settings[k]; return p; }
 function afterLoad(fit) { mapCellsDirty(); S.wave = -1; if (S.ws === 'play') startEmu(); renderAll(); if (fit) fitView(); dirty(); }
-function newProject(sample) { if (S.p) commit(); S.p = sample ? C.sampleProject() : emptyProject(); S.sprite = 'player'; S.frame = 0; S.tile = sample ? 3 : 1; S.brush = 1; afterLoad(true); closeModals(); }
+function newProject(sample) { if (S.p) commit(); saveFH = null; S.p = sample ? C.sampleProject() : emptyProject(); S.sprite = 'player'; S.frame = 0; S.tile = sample ? 3 : 1; S.brush = 1; afterLoad(true); closeModals(); }
 
 // ---------------- actions ----------------
 function act(a) {
@@ -1334,8 +1361,10 @@ function act(a) {
     case 'new': newProject(false); break;
     case 'sample': newProject(true); break;
     case 'continue': closeModals(); break;
-    case 'open': $('#openFile').click(); break;
+    case 'open': openProject(); break;
     case 'save': saveProject(); break;
+    case 'saveAs': if (cloud) cloudSave(); else exportProject(true); break;
+    case 'openBak': openBackup(); break;
     case 'exportProj': exportProject(); break;
     case 'cloudList': cloudList(); break;
     case 'restorePrev': restorePrev(); break;
@@ -1477,7 +1506,7 @@ document.addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey)) {
     const k = e.key.toLowerCase();
     if (k === 'z' && !e.shiftKey) { e.preventDefault(); undo(); } else if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); redo(); }
-    else if (k === 's') { e.preventDefault(); saveProject(); } else if (k === 'o') { e.preventDefault(); $('#openFile').click(); }
+    else if (k === 's') { e.preventDefault(); saveProject(); } else if (k === 'o') { e.preventDefault(); openProject(); }
     else if (k === 'e') { e.preventDefault(); exportROM(); } else if (k === 'i') { e.preventDefault(); openImport(); }
     else if (S.ws === 'maps' && !typing && { c: 1, x: 1, v: 1, d: 1 }[k]) { e.preventDefault(); selAct({ c: 'mCopy', x: 'mCut', v: 'mPaste', d: 'mDup' }[k]); }
     return;
