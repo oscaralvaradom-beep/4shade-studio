@@ -26,8 +26,49 @@ const PALS = {
   cRB: { name: 'GBC →+B Invertido', c: ['#000000', '#008484', '#ffde7b', '#ffffff'] },
 };
 let pal = 'dmg', palRGB = [];
-function setPal(k) { pal = PALS[k] ? k : 'dmg'; palRGB = PALS[pal].c.map(h => [1, 3, 5].map(i => parseInt(h.substr(i, 2), 16))); try { localStorage.setItem('4s.pal', pal); } catch (e) {} }
+function setPal(k) { pal = PALS[k] ? k : 'dmg'; setTimeout(applyTheme, 0); palRGB = PALS[pal].c.map(h => [1, 3, 5].map(i => parseInt(h.substr(i, 2), 16))); try { localStorage.setItem('4s.pal', pal); } catch (e) {} }
 try { setPal(localStorage.getItem('4s.pal') || 'dmg'); } catch (e) { setPal('dmg'); }
+// ---------------- editor themes: Estudio (default greys), Consola (handheld plastic), Paleta GB (the game's 4 colours + in-between shades)
+var theme = 'studio', themeMap = null;
+const THEMES = { studio: 'Estudio', consola: 'Consola', paleta: 'Paleta GB' };
+const hexRGB = h => [1, 3, 5].map(i => parseInt(h.substr(i, 2), 16));
+const rgbHex = c => '#' + c.map(v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('');
+const mixC = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+const lumC = c => .299 * c[0] + .587 * c[1] + .114 * c[2];
+const UI_GREYS = ['111111', '161616', '181818', '1b1b1b', '1d1d1d', '1e1e1e', '232323', '242424', '262626', '2a2a2a', '2b2b2b', '2e2e2e', '303030', '333333', '363636', '3a3a3a', '3d3d3d', '444444', '4a4a4a', '555555', '666666', '777777', '9a9a9a', 'bbbbbb', 'd9d9d9', 'f2f2f2', 'ffffff'];
+const CONSOLA = { '111111': '#8c877b', '161616': '#a9a498', '181818': '#f6f3ea', '1b1b1b': '#26252d', '1d1d1d': '#cdc9bd', '1e1e1e': '#f7f5ee', '232323': '#bfbaad', '242424': '#ece8de', '262626': '#ebe7dc', '2a2a2a': '#b7b2a5',
+  '2b2b2b': '#e3dfd4', '2e2e2e': '#e0dcd0', '303030': '#d8d4c8', '333333': '#c4bfb2', '363636': '#d0cbbf', '3a3a3a': '#b3aea1', '3d3d3d': '#cbc6b9', '444444': '#aaa598', '4a4a4a': '#b8b3a6', '555555': '#9e998c',
+  '666666': '#8a857a', '777777': '#77736a', '9a9a9a': '#625e57', 'bbbbbb': '#4a4740', 'd9d9d9': '#24232b', 'f2f2f2': '#1c1b22', 'ffffff': '#121117' };
+function paletaMap() { // dark UI built from the current palette, darkest → lightest, with mixes between the 4 shades
+  const d = palRGB.slice().sort((p, q) => lumC(p) - lumC(q)), K = [0, 0, 0], W = [255, 255, 255];
+  const stops = [[0x00, mixC(d[0], K, .6)], [0x16, mixC(d[0], K, .4)], [0x1d, mixC(d[0], K, .22)], [0x2b, mixC(d[0], d[1], .14)], [0x3d, mixC(d[0], d[1], .32)], [0x55, mixC(d[0], d[1], .58)],
+    [0x77, mixC(d[1], d[2], .25)], [0x9a, mixC(d[1], d[2], .7)], [0xbb, mixC(d[2], d[3], .45)], [0xd9, mixC(d[2], d[3], .85)], [0xff, mixC(d[3], W, .35)]];
+  const m = {}; UI_GREYS.forEach(g => { const L = parseInt(g.substr(0, 2), 16); let i = 0; while (i < stops.length - 2 && L > stops[i + 1][0]) i++; const [l0, c0] = stops[i], [l1, c1] = stops[i + 1]; m[g] = rgbHex(mixC(c0, c1, Math.max(0, Math.min(1, (L - l0) / (l1 - l0))))); });
+  m._ac = rgbHex(lumC(d[2]) > 90 ? d[2] : mixC(d[2], d[3], .5)); m._ac2 = rgbHex(mixC(d[2], d[3], .35)); m._bl = rgbHex(mixC(d[1], d[2], .2)); m._bl2 = rgbHex(mixC(d[1], d[2], .4)); m._sel = rgbHex(mixC(d[0], d[1], .62));
+  return m;
+}
+function TC(hex) { // a UI grey (#rrggbb or #rrggbbaa) translated to the current theme
+  if (!themeMap || typeof hex !== 'string' || hex[0] !== '#') return hex;
+  let s = hex.slice(1); if (s.length <= 4) s = s.split('').map(c => c + c).join('');
+  const c = themeMap[s.slice(0, 6).toLowerCase()]; return c ? c + s.slice(6) : hex;
+}
+function applyTheme(k) {
+  if (k !== undefined) { theme = THEMES[k] ? k : 'studio'; try { localStorage.setItem('4s.theme', theme); } catch (e) {} }
+  const b = document.body; if (!b) return;
+  themeMap = theme === 'consola' ? Object.assign({ _ac: '#c2304f', _ac2: '#d9506c', _bl: '#3e4a7a', _bl2: '#4d5a8f', _sel: '#c3cbe6' }, CONSOLA) : theme === 'paleta' ? paletaMap() : null;
+  b.dataset.theme = theme;
+  const st = b.style; UI_GREYS.forEach(g => themeMap ? st.setProperty('--g' + g, themeMap[g]) : st.removeProperty('--g' + g));
+  const V2 = { '--bg': '1d1d1d', '--rg': '2b2b2b', '--hd': '303030', '--hd2': '3d3d3d', '--ln': '161616', '--tx': 'd9d9d9', '--tx2': '9a9a9a', '--in': '1e1e1e' };
+  Object.entries(V2).forEach(([v, g]) => themeMap ? st.setProperty(v, themeMap[g]) : st.removeProperty(v));
+  [['--ac', '_ac'], ['--ac2', '_ac2'], ['--bl', '_bl'], ['--bl2', '_bl2'], ['--sel', '_sel']].forEach(([v, g]) => themeMap ? st.setProperty(v, themeMap[g]) : st.removeProperty(v));
+  st.colorScheme = theme === 'consola' ? 'light' : '';
+  $$('[data-theme-pick]').forEach(e => e.classList.toggle('on', e.dataset.themePick === theme));
+  $$('#thPalSw b').forEach((e, i) => e.style.background = PALS[pal].c[i]);
+  if (!applyTheme.wired) { applyTheme.wired = 1; $$('[data-theme-pick]').forEach(e => e.addEventListener('click', () => { applyTheme(e.dataset.themePick); toast('Apariencia: ' + THEMES[theme]); })); }
+  if (typeof draw === 'function') try { draw(); } catch (e) {}
+}
+try { theme = THEMES[localStorage.getItem('4s.theme')] ? localStorage.getItem('4s.theme') : 'studio'; } catch (e) {}
+
 
 // ---------------- state ----------------
 const BOSS = -1; // S.enemy value for the boss
@@ -488,9 +529,13 @@ function toolHint() {
   const m = { msel: 'Arrastra para seleccionar un área. Arrastra dentro de la selección para moverla; con Shift (o Alt) la duplicas. Ctrl+C / Ctrl+V / Ctrl+D también funcionan.', pen: 'Clic para pintar. Clic derecho borra.', erase: 'Clic para borrar.', fill: 'Rellena el área del mismo color.', pick: 'Toma el color (o tile) de donde hagas clic.', line: 'Arrastra para trazar una línea.', rect: 'Arrastra para dibujar un rectángulo relleno.', move: 'Arrastra para desplazar todo el dibujo (da la vuelta por los bordes).', text: 'Clic para estampar el texto.' }[t] || '';
   return m + '<br>Rueda: zoom · botón central o Espacio + arrastrar: mover la vista · 1–4: elegir tono · Ctrl Z: deshacer';
 }
+var curFile = '';
+function idbKV(k, v) { return new Promise(res => { try { const r = indexedDB.open('4shade', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onerror = () => res(null);
+  r.onsuccess = () => { try { const tx = r.result.transaction('kv', 'readwrite'), st = tx.objectStore('kv'); if (v === undefined) { const g = st.get(k); g.onsuccess = () => res(g.result || null); g.onerror = () => res(null); } else { st.put(v, k); tx.oncomplete = () => res(v); tx.onerror = () => res(null); } } catch (e) { res(null); } }; } catch (e) { res(null); } }); }
+function setCurFile(n) { curFile = n || ''; document.title = (curFile ? curFile.replace(/\.4shade\.json$|\.json$/, '') + ' · ' : '') + '4Shade Studio'; try { localStorage.setItem('4s.curFile', curFile); } catch (e) {} idbKV('fh', saveFH && saveFH.name === curFile ? saveFH : 0); renderStatus(); }
 function renderStatus() {
   const p = S.p;
-  $('#status').innerHTML = `<span>Tiles <b>${countTiles()}/128</b></span><span>Mapa <b>${HZ() ? ST().hmap.w + '×18' : '20×' + ST().map.h}</b></span><span>Scroll <b>${HZ() ? 'horizontal' : 'vertical'}</b></span><span>Oleadas <b>${WV().length}/128</b></span><span>Stages <b>${p.stages.length}</b></span><span>ROM <b>${(() => { let b = 2; while (b < 3 + p.stages.length) b *= 2; return b * 16; })()} KB</b></span><span class="sp"></span><span>${undoS.length ? 'Guardado automático en este navegador' : ''}</span><span title="Versión publicada">4Shade Studio · versión ${window.BUILD_ID || 'local'}</span>`;
+  $('#status').innerHTML = `<span>Tiles <b>${countTiles()}/128</b></span><span>Mapa <b>${HZ() ? ST().hmap.w + '×18' : '20×' + ST().map.h}</b></span><span>Scroll <b>${HZ() ? 'horizontal' : 'vertical'}</b></span><span>Oleadas <b>${WV().length}/128</b></span><span>Stages <b>${p.stages.length}</b></span><span>ROM <b>${(() => { let b = 2; while (b < 3 + p.stages.length) b *= 2; return b * 16; })()} KB</b></span><span class="sp"></span><span title="Archivo del proyecto">📄 <b>${esc(curFile || 'sin guardar como archivo')}</b></span><span>${undoS.length ? 'Guardado automático en este navegador' : ''}</span><span title="Versión publicada">4Shade Studio · versión ${window.BUILD_ID || 'local'}</span>`;
 }
 
 // ---------------- property changes ----------------
@@ -603,9 +648,9 @@ function gridLines(w, h, step, color, lw = 1) {
 }
 function drawNow() {
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.imageSmoothingEnabled = false;
-  ctx.fillStyle = '#232323'; ctx.fillRect(0, 0, cv.width, cv.height);
+  ctx.fillStyle = TC('#232323'); ctx.fillRect(0, 0, cv.width, cv.height);
   // subtle viewport grid like a 3D editor floor
-  ctx.strokeStyle = '#2a2a2a'; ctx.lineWidth = 1; ctx.beginPath();
+  ctx.strokeStyle = TC('#2a2a2a'); ctx.lineWidth = 1; ctx.beginPath();
   const g = 32 * (devicePixelRatio || 1); for (let x = (V.x % g); x < cv.width; x += g) { ctx.moveTo(x, 0); ctx.lineTo(x, cv.height); } for (let y = (V.y % g); y < cv.height; y += g) { ctx.moveTo(0, y); ctx.lineTo(cv.width, y); } ctx.stroke();
   const z = V.z, info = $('#vpinfo');
   if (S.ws === 'sprites') {
@@ -683,7 +728,7 @@ function drawParallax(W) { // band guides over a horizontal level (map px width 
   const z = V.z, d = devicePixelRatio || 1, bands = px.bands.slice().sort((a, b) => a.row - b.row);
   bands.forEach((b, i) => {
     const y0 = b.row, y1 = i + 1 < bands.length ? bands[i + 1].row : 18;
-    if (b.speed !== 4 && W > 256) { ctx.fillStyle = '#1d1d1dcc'; ctx.fillRect(V.x + 256 * z, V.y + y0 * 8 * z, (W - 256) * z, (y1 - y0) * 8 * z); }
+    if (b.speed !== 4 && W > 256) { ctx.fillStyle = TC('#1d1d1dcc'); ctx.fillRect(V.x + 256 * z, V.y + y0 * 8 * z, (W - 256) * z, (y1 - y0) * 8 * z); }
     ctx.strokeStyle = '#f08a24'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(V.x - 20 * d, V.y + y0 * 8 * z); ctx.lineTo(V.x + W * z, V.y + y0 * 8 * z); ctx.stroke();
     ctx.fillStyle = '#f08a24'; ctx.font = `600 ${11 * d}px Inter`; ctx.fillText(PSPD[b.speed], V.x + 4 * d, V.y + y0 * 8 * z + 14 * d);
     if (b.speed !== 4 && W > 256) { ctx.fillStyle = '#ffffffaa'; ctx.fillText('se repite ↺', V.x + 256 * z + 8 * d, V.y + (y0 + (y1 - y0) / 2) * 8 * z + 4 * d); }
@@ -1071,15 +1116,73 @@ function emuStep(now) {
   if (n) { const d = emuImg.data, fb = emu.fb; for (let i = 0; i < 23040; i++) { const c = palRGB[fb[i]]; d[i * 4] = c[0]; d[i * 4 + 1] = c[1]; d[i * 4 + 2] = c[2]; d[i * 4 + 3] = 255; } emuCanvas.getContext('2d').putImageData(emuImg, 0, 0); drawNow(); }
 }
 function drawEmu() {
+  if (theme === 'consola') return drawEmuConsola();
   const d = devicePixelRatio || 1, W = cv.width, H = cv.height;
   const z = Math.max(1, Math.floor(Math.min((W - 40 * d) / 176, (H - 40 * d) / 160)));
   const sw = 160 * z, sh = 144 * z, x = Math.round((W - sw) / 2), y = Math.round((H - sh) / 2);
   // handheld bezel
-  ctx.fillStyle = '#3a3a44'; roundRect(x - 16 * z / 2 - 10, y - 16 * z / 2 - 10, sw + 16 * z + 20, sh + 16 * z + 30, 14 * d); ctx.fill();
-  ctx.fillStyle = '#1b1b22'; ctx.fillRect(x - 4 * d, y - 4 * d, sw + 8 * d, sh + 8 * d);
+  ctx.fillStyle = theme === 'paleta' ? TC('#3a3a3a') : '#3a3a44'; roundRect(x - 16 * z / 2 - 10, y - 16 * z / 2 - 10, sw + 16 * z + 20, sh + 16 * z + 30, 14 * d); ctx.fill();
+  ctx.fillStyle = theme === 'paleta' ? TC('#1b1b1b') : '#1b1b22'; ctx.fillRect(x - 4 * d, y - 4 * d, sw + 8 * d, sh + 8 * d);
   ctx.drawImage(emuCanvas, x, y, sw, sh);
-  ctx.fillStyle = '#9a9aa8'; ctx.font = `700 ${11 * d}px Silkscreen`; ctx.fillText('4SHADE STUDIO', x, y + sh + 16 * z / 2 + 14 * d);
+  ctx.fillStyle = theme === 'paleta' ? TC('#9a9a9a') : '#9a9aa8'; ctx.font = `700 ${11 * d}px Silkscreen`; ctx.fillText('4SHADE STUDIO', x, y + sh + 16 * z / 2 + 14 * d);
   if (!emu) { ctx.fillStyle = '#000a'; ctx.fillRect(x, y, sw, sh); }
+}
+// "Consola" theme: an original landscape handheld drawn around the game screen; buttons light up while pressed
+function drawEmuConsola() {
+  const d = devicePixelRatio || 1, W = cv.width, H = cv.height, keys = emu ? emu.keys | 0 : 0, on = !!(emu && emuRun);
+  const U = Math.min((W - 24 * d) / 330, (H - 24 * d) / 214); // body is 330 x 214 GB pixels
+  let z = Math.floor(U), u = z; if (z < 1) { z = 1; u = U; }
+  const bw = 330 * u, bh = 214 * u, bx = Math.round((W - bw) / 2), by = Math.round((H - bh) / 2);
+  const sw = 160 * z, sh = 144 * z, sx = Math.round(bx + (bw - sw) / 2), sy = Math.round(by + 22 * u);
+  const P = palRGB.map(c => rgbHex(c));
+  // body: warm plastic with a soft shadow and a top highlight
+  ctx.save(); ctx.shadowColor = '#0006'; ctx.shadowBlur = 18 * d; ctx.shadowOffsetY = 6 * d;
+  const g = ctx.createLinearGradient(0, by, 0, by + bh); g.addColorStop(0, '#ebe7dd'); g.addColorStop(1, '#cbc6b9');
+  ctx.fillStyle = g; roundRect(bx, by, bw, bh, 26 * u); ctx.fill(); ctx.restore();
+  ctx.strokeStyle = '#ffffff99'; ctx.lineWidth = 2 * d; roundRect(bx + 3 * d, by + 3 * d, bw - 6 * d, bh - 6 * d, 24 * u); ctx.stroke();
+  // grip grooves on both sides
+  ctx.strokeStyle = '#0000001a'; ctx.lineWidth = Math.max(1, u);
+  for (let k = 0; k < 4; k++) { const yy = by + bh * .62 + k * 7 * u; ctx.beginPath(); ctx.moveTo(bx + 8 * u, yy); ctx.lineTo(bx + 22 * u, yy); ctx.moveTo(bx + bw - 22 * u, yy); ctx.lineTo(bx + bw - 8 * u, yy); ctx.stroke(); }
+  // bezel: dark slate glass with two stripes in the game palette
+  const ex = sx - 14 * u, ey = sy - 12 * u, ew = sw + 28 * u, eh = sh + 30 * u;
+  ctx.fillStyle = '#3b3e50'; roundRect(ex, ey, ew, eh, 10 * u); ctx.fill();
+  const bg2 = ctx.createLinearGradient(0, ey, 0, ey + eh); bg2.addColorStop(0, '#ffffff14'); bg2.addColorStop(.5, '#ffffff00'); ctx.fillStyle = bg2; roundRect(ex, ey, ew, eh, 10 * u); ctx.fill();
+  ctx.fillStyle = P[1]; ctx.fillRect(ex + 10 * u, ey + 5 * u, ew - 20 * u, Math.max(1, 1.5 * u));
+  ctx.fillStyle = P[2]; ctx.fillRect(ex + 10 * u, ey + 7.5 * u, ew - 20 * u, Math.max(1, 1.5 * u));
+  ctx.fillStyle = '#a9adc6'; ctx.font = `700 ${Math.max(8, 6 * u)}px Silkscreen`; ctx.textBaseline = 'alphabetic';
+  ctx.fillText('4SHADE', ex + 12 * u, ey + eh - 7 * u);
+  ctx.textAlign = 'right'; ctx.fillStyle = '#7d8199'; ctx.fillText('4 TONOS', ex + ew - 12 * u, ey + eh - 7 * u); ctx.textAlign = 'left';
+  // power LED
+  const lx = ex + 7 * u, ly = sy + sh * .3;
+  ctx.save(); if (on) { ctx.shadowColor = '#ff3b4e'; ctx.shadowBlur = 10 * d; } ctx.fillStyle = on ? '#ff4458' : '#5a2630'; ctx.beginPath(); ctx.arc(lx, ly, Math.max(2, 2.2 * u), 0, 7); ctx.fill(); ctx.restore();
+  // the screen: game, then a faint dot-matrix grid and an inner shadow so it reads as an LCD
+  ctx.fillStyle = '#15161c'; ctx.fillRect(sx - 2 * d, sy - 2 * d, sw + 4 * d, sh + 4 * d);
+  ctx.drawImage(emuCanvas, sx, sy, sw, sh);
+  if (z >= 3) { ctx.fillStyle = '#00000014'; for (let i = 1; i < 160; i++) ctx.fillRect(sx + i * z, sy, 1, sh); for (let i = 1; i < 144; i++) ctx.fillRect(sx, sy + i * z, sw, 1); }
+  const ig = ctx.createLinearGradient(sx, sy, sx, sy + sh * .25); ig.addColorStop(0, '#0000002e'); ig.addColorStop(1, '#0000'); ctx.fillStyle = ig; ctx.fillRect(sx, sy, sw, sh * .25);
+  if (!emu) { ctx.fillStyle = '#000a'; ctx.fillRect(sx, sy, sw, sh); }
+  // controls: cross pad on the left, A/B on the right, SELECT/START under the screen, speaker holes
+  const cxL = bx + (ex - bx) / 2, cyM = sy + sh * .52, a = 9 * u, t = 8 * u;
+  const prs = b => keys & (1 << b);
+  ctx.fillStyle = '#00000022'; ctx.beginPath(); ctx.arc(cxL, cyM, 22 * u, 0, 7); ctx.fill();
+  ctx.fillStyle = '#2c2d36'; ctx.fillRect(cxL - t / 2, cyM - a - t / 2, t, 2 * a + t); ctx.fillRect(cxL - a - t / 2, cyM - t / 2, 2 * a + t, t);
+  ctx.fillStyle = '#5c6080';
+  if (prs(6)) ctx.fillRect(cxL - t / 2, cyM - a - t / 2, t, a); if (prs(7)) ctx.fillRect(cxL - t / 2, cyM + t / 2, t, a);
+  if (prs(5)) ctx.fillRect(cxL - a - t / 2, cyM - t / 2, a, t); if (prs(4)) ctx.fillRect(cxL + t / 2, cyM - t / 2, a, t);
+  ctx.fillStyle = '#ffffff1f'; ctx.beginPath(); ctx.arc(cxL, cyM, t * .28, 0, 7); ctx.fill();
+  const cxR = bx + bw - (bx + bw - (ex + ew)) / 2, r = 8.5 * u, ac = getComputedStyle(document.body).getPropertyValue('--ac').trim() || '#c2304f';
+  [[1, cxR - 10 * u, cyM + 7 * u, 'B'], [0, cxR + 10 * u, cyM - 7 * u, 'A']].forEach(([bit, X, Y, L]) => {
+    ctx.save(); ctx.shadowColor = '#0005'; ctx.shadowBlur = prs(bit) ? 0 : 4 * d; ctx.shadowOffsetY = prs(bit) ? 0 : 2 * d;
+    ctx.fillStyle = prs(bit) ? '#8a1f38' : ac; ctx.beginPath(); ctx.arc(X, Y + (prs(bit) ? u : 0), r, 0, 7); ctx.fill(); ctx.restore();
+    ctx.fillStyle = '#5b5850'; ctx.font = `700 ${Math.max(8, 6 * u)}px Silkscreen`; ctx.textAlign = 'center'; ctx.fillText(L, X, Y + r + 9 * u); ctx.textAlign = 'left';
+  });
+  const py = ey + eh + 12 * u;
+  [[2, sx + sw / 2 - 22 * u, 'SELECT'], [3, sx + sw / 2 + 22 * u, 'START']].forEach(([bit, X, L]) => {
+    ctx.save(); ctx.translate(X, py); ctx.rotate(-.42); ctx.fillStyle = prs(bit) ? '#5c6080' : '#8d8a83'; roundRect(-10 * u, -2.5 * u, 20 * u, 5 * u, 2.5 * u); ctx.fill(); ctx.restore();
+    ctx.fillStyle = '#6f6c64'; ctx.font = `700 ${Math.max(7, 4.5 * u)}px Silkscreen`; ctx.textAlign = 'center'; ctx.fillText(L, X, py + 10 * u); ctx.textAlign = 'left';
+  });
+  ctx.fillStyle = '#00000038'; for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { ctx.beginPath(); ctx.arc(cxR - 6 * u + i * 5 * u, by + bh - 30 * u + j * 5 * u, Math.max(1, 1.3 * u), 0, 7); ctx.fill(); }
+  ctx.fillStyle = '#8d897f'; ctx.font = `700 ${Math.max(8, 5 * u)}px Silkscreen`; ctx.fillText('4SHADE STUDIO', bx + 16 * u, by + bh - 14 * u);
 }
 function roundRect(x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
 const KEYMAP = { ArrowRight: 4, ArrowLeft: 5, ArrowUp: 6, ArrowDown: 7, KeyZ: 0, KeyX: 1, Enter: 3, ShiftLeft: 2, ShiftRight: 2, Backspace: 2 };
@@ -1324,20 +1427,20 @@ async function fhWrite(bytes) {
 }
 async function exportProject(asNew) {
   const name = fname() + '.4shade.json', bytes = new TextEncoder().encode(JSON.stringify(S.p));
-  if (!fsOK()) { saveFile(name, bytes, 'application/json'); return; }
+  if (!fsOK()) { saveFile(name, bytes, 'application/json'); setCurFile(name); return; }
   if (asNew || !saveFH) { try { saveFH = await window.showSaveFilePicker(Object.assign({ suggestedName: saveFH ? saveFH.name : name }, PICK)); } catch (e) { if (e && e.name === 'AbortError') toast('Guardado cancelado'); else saveFile(name, bytes, 'application/json'); return; } }
-  try { await fhWrite(bytes); toast('Guardado: ' + saveFH.name); } catch (e) { saveFH = null; toast('No se pudo escribir el archivo: elige dónde guardar otra vez', 4000); }
+  try { await fhWrite(bytes); setCurFile(saveFH.name); toast('Guardado: ' + saveFH.name); } catch (e) { saveFH = null; toast('No se pudo escribir el archivo: elige dónde guardar otra vez', 4000); }
 }
 async function openProject() {
   if (!fsOK() || typeof window.showOpenFilePicker !== 'function') { $('#openFile').click(); return; }
   let h; try { [h] = await window.showOpenFilePicker(PICK); } catch (e) { return; }
-  try { const p = JSON.parse(await (await h.getFile()).text()); if (!p.sprites || !(p.map || p.stages)) throw new Error('formato'); commit(); S.p = normalize(p); saveFH = h; afterLoad(true); closeModals(); toast('Proyecto abierto: ' + h.name); }
+  try { const p = JSON.parse(await (await h.getFile()).text()); if (!p.sprites || !(p.map || p.stages)) throw new Error('formato'); commit(); S.p = normalize(p); saveFH = h; setCurFile(h.name); afterLoad(true); closeModals(); toast('Proyecto abierto: ' + h.name); }
   catch (err) { toast('Ese archivo no es un proyecto de 4Shade Studio (.4shade.json)', 4000); }
 }
 function openBackup() {
   let t = null, n = '', w = 0; try { t = localStorage.getItem('4s.savebak'); n = localStorage.getItem('4s.savebakN') || ''; w = +localStorage.getItem('4s.savebakT') || 0; } catch (e) {}
   if (!t) { toast('Todavía no hay respaldo: se crea la segunda vez que guardas'); return; }
-  try { const p = JSON.parse(t); commit(); S.p = normalize(p); saveFH = null; afterLoad(true); closeModals(); toast('Respaldo abierto (' + n + (w ? ', ' + new Date(w).toLocaleString() : '') + '). Al guardar te pregunto dónde.', 5000); } catch (e) { toast('El respaldo está dañado'); }
+  try { const p = JSON.parse(t); commit(); S.p = normalize(p); saveFH = null; curFile = ''; afterLoad(true); closeModals(); toast('Respaldo abierto (' + n + (w ? ', ' + new Date(w).toLocaleString() : '') + '). Al guardar te pregunto dónde.', 5000); } catch (e) { toast('El respaldo está dañado'); }
 }
 function saveProject() { if (cloud) cloudSave(); else exportProject(); }
 function restorePrev() {
@@ -1347,12 +1450,12 @@ function restorePrev() {
 }
 $('#openFile').addEventListener('change', async e => {
   const f = e.target.files[0]; if (!f) return; e.target.value = '';
-  try { const p = JSON.parse(await f.text()); if (!p.sprites || !(p.map || p.stages)) throw new Error('formato'); commit(); S.p = normalize(p); afterLoad(true); closeModals(); toast('Proyecto abierto'); }
+  try { const p = JSON.parse(await f.text()); if (!p.sprites || !(p.map || p.stages)) throw new Error('formato'); commit(); S.p = normalize(p); setCurFile(f.name); afterLoad(true); closeModals(); toast('Proyecto abierto'); }
   catch (err) { toast('Ese archivo no es un proyecto de 4Shade Studio (.4shade.json)', 4000); }
 });
 function normalize(p) { C.migrate(p); C.migrateSprites(p); const d = C.sampleProject(); for (const k of Object.keys(d)) if (p[k] === undefined) p[k] = d[k]; for (const k of Object.keys(d.settings)) if (p.settings[k] === undefined) p.settings[k] = d.settings[k]; return p; }
 function afterLoad(fit) { mapCellsDirty(); S.wave = -1; if (S.ws === 'play') startEmu(); renderAll(); if (fit) fitView(); dirty(); }
-function newProject(sample) { if (S.p) commit(); saveFH = null; S.p = sample ? C.sampleProject() : emptyProject(); S.sprite = 'player'; S.frame = 0; S.tile = sample ? 3 : 1; S.brush = 1; afterLoad(true); closeModals(); }
+function newProject(sample) { if (S.p) commit(); saveFH = null; curFile = ''; S.p = sample ? C.sampleProject() : emptyProject(); S.sprite = 'player'; S.frame = 0; S.tile = sample ? 3 : 1; S.brush = 1; afterLoad(true); closeModals(); }
 
 // ---------------- actions ----------------
 function act(a) {
@@ -1360,7 +1463,7 @@ function act(a) {
   switch (a) {
     case 'new': newProject(false); break;
     case 'sample': newProject(true); break;
-    case 'continue': closeModals(); break;
+    case 'continue': closeModals(); try { const n = localStorage.getItem('4s.curFile') || ''; if (n) idbKV('fh').then(h => { if (h && h.name === n && !saveFH) saveFH = h; setCurFile(n); }); } catch (e) {} break;
     case 'open': openProject(); break;
     case 'save': saveProject(); break;
     case 'saveAs': if (cloud) cloudSave(); else exportProject(true); break;
@@ -1733,10 +1836,10 @@ function sndDrawGraphs() {
   const x = MUS().sfx[S.snd.sfx]; if (!x) return;
   $$('#sndview canvas.sg').forEach(cn => {
     const g = cn.dataset.g, c2 = cn.getContext('2d'), W = cn.width, H = cn.height, cw = W / 16, [lo, hi0] = SG[g], hi = g === 'note' && x.ch === 3 ? 63 : hi0;
-    c2.fillStyle = '#1b1b1b'; c2.fillRect(0, 0, W, H);
+    c2.fillStyle = TC('#1b1b1b'); c2.fillRect(0, 0, W, H);
     for (let i = 0; i < 16; i++) {
       const st = x.steps[i]; c2.fillStyle = i % 2 ? '#222' : '#262626'; c2.fillRect(i * cw, 0, cw, H);
-      if (!st) { c2.fillStyle = '#2e2e2e'; c2.fillRect(i * cw + 2, H - 4, cw - 4, 2); continue; }
+      if (!st) { c2.fillStyle = TC('#2e2e2e'); c2.fillRect(i * cw + 2, H - 4, cw - 4, 2); continue; }
       let v = g === 'note' ? st.note : st[g]; if (g === 'note' && x.ch === 3) v = 64 - v;
       const f = Math.max(0, Math.min(1, (v - lo) / (hi - lo))), bh = Math.max(3, f * (H - 6));
       c2.fillStyle = g === 'note' ? '#f08a24' : g === 'vol' ? '#6cc3ff' : '#9ad07a'; c2.fillRect(i * cw + 3, H - bh, cw - 6, bh);
@@ -1870,7 +1973,7 @@ function insSec() {
 }
 function drawWaveEd() {
   const cn = $('#waveEd'); if (!cn) return; const I = insOf(S.snd.insEd), w = MUS().waves[I.wave | 0], c2 = cn.getContext('2d');
-  c2.fillStyle = '#1b1b1b'; c2.fillRect(0, 0, 256, 128); c2.fillStyle = '#2a2a2a'; c2.fillRect(0, 63, 256, 2);
+  c2.fillStyle = TC('#1b1b1b'); c2.fillRect(0, 0, 256, 128); c2.fillStyle = TC('#2a2a2a'); c2.fillRect(0, 63, 256, 2);
   c2.fillStyle = '#f08a24'; for (let i = 0; i < 32; i++) c2.fillRect(i * 8 + 1, 128 - (w[i] + 1) * 8, 6, 8);
 }
 function waveEdPoint(e) { const cn = $('#waveEd'); const r = cn.getBoundingClientRect(); const i = Math.floor((e.clientX - r.left) / r.width * 32), v = Math.round((1 - (e.clientY - r.top) / r.height) * 15); if (i < 0 || i > 31) return; MUS().waves[insOf(S.snd.insEd).wave | 0][i] = Math.max(0, Math.min(15, v)); drawWaveEd(); }
