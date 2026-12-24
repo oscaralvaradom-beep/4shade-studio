@@ -270,7 +270,7 @@ body[data-view=play] #center{grid-template-rows:28px 1fr 232px}body[data-view=pl
 </div>
 
 <div class="modal" id="splash"><div class="dlg">
-  <div id="splashArt"><canvas id="splashCv" width="320" height="116"></canvas><div class="ver">v1.1.1</div></div>
+  <div id="splashArt"><canvas id="splashCv" width="320" height="116"></canvas><div class="ver">v1.1.2</div></div>
   <div class="spcols">
     <div><h5>Nuevo proyecto</h5>
       <div class="spnew"><button class="splink" data-new="0" data-demo="1">Plataformas <em>demo de 3 niveles</em></button><button class="btn" data-new="0" title="Empezar de cero">Vacío</button></div>
@@ -2150,6 +2150,9 @@ function enemyProps() {
   if (isPin()) h += F.rng('Puntos', 'e.pts', 0, 99, v => v * 10); h = sec(NM().en, h + btns([['editSprite', 'Editar sprite', 'pri'], ['dupEnemy', 'Duplicar'], ['delEnemy', 'Borrar']]));
   if (isPlat()) h += sec('Disparo', F.sel('Dispara', 'e.shoot', C.SHOOT) + (e.shoot ? F.rng('Cada', 'e.cad', 20, 250, secs) : '')); h += sec('Colores', F.col('Color 1', 'e.cols.0') + F.col('Color 2', 'e.cols.1')); return h;
 }
+// pinball physics that «Restablecer la física» puts back; rules and points are left alone
+const PHYS = [['pGrav', 'gravedad'], ['pMax', 'velocidad máxima'], ['pBounce', 'rebote'], ['pFric', 'fricción'], ['pBoost', 'aceleradores'], ['pFlip', 'fuerza de flippers'], ['pFlipT', 'velocidad de flippers'], ['pBump', 'bumpers'], ['pSling', 'slingshots'], ['pLaunch', 'lanzador']];
+const FRIC = ['Mucha', 'Bastante', 'Media', 'Poca', 'Casi nada'], physTxt = (k, v) => k === 'pBounce' ? Math.round(v / 8 * 100) + '%' : k === 'pFric' ? FRIC[v - 4] : k === 'pFlipT' ? ['Rápidos', 'Normales', '', 'Lentos'][v] : String(v);
 function playProps() {
   const st = S.p.settings, px = v => (v / 16).toFixed(2).replace('.', ',') + ' px'; let h = '';
   if (isPlat()) {
@@ -2163,7 +2166,9 @@ function playProps() {
     h += sec('Juego', F.sel('Protagonista', 's.hero', ['Sin protagonista (primera persona)', 'Camina por la escena']) + F.sel('Empieza en', 's.startRoom', roomOpts()) + F.rng('Velocidad al caminar', 's.heroV', 1, 4) + F.rng('Velocidad del puntero', 's.curV', 1, 5) + F.rng('Velocidad del texto', 's.textV', 0, 5, v => v ? v + (v === 1 ? ' cuadro por letra' : ' cuadros por letra') : 'Al instante'));
   } else {
     h += sec('Reglas', F.rng('Bolas', 's.pBalls', 1, 9) + F.rng('Salvar bola', 's.pSave', 0, 30, v => v ? v + ' s' : 'No') + F.rng('Bola extra cada', 's.pExtra', 0, 99, v => v ? (v * 10000).toLocaleString('es-MX') : 'Nunca') + F.rng('Empujones antes del tilt', 's.pTilt', 0, 8, v => v ? String(v) : 'Sin tilt'));
-    h += sec('Física', F.rng('Inclinación (gravedad)', 's.pGrav', 2, 14) + F.rng('Velocidad máxima', 's.pMax', 60, 200) + F.rng('Rebote en paredes', 's.pBounce', 0, 8, v => Math.round(v / 8 * 100) + '%') + F.rng('Fricción', 's.pFric', 4, 8, v => ['Mucha', 'Bastante', 'Media', 'Poca', 'Casi nada'][v - 4]) + F.rng('Aceleradores', 's.pBoost', 8, 60));
+    const D0 = C.newProject(3).settings, mod = PHYS.filter(([k]) => st[k] !== D0[k]);
+    h += sec('Volver a lo original', (mod.length ? hint('Cambiaste: ' + mod.map(([k, n]) => `${n} (original: ${physTxt(k, D0[k])})`).join(', ') + '.') : hint('La física y los golpes están en sus valores originales.')) + btns([['physReset', 'Restablecer la física', mod.length ? 'pri' : '', !mod.length]]));
+    h += sec('Física', F.rng('Inclinación (gravedad)', 's.pGrav', 2, 14) + F.rng('Velocidad máxima', 's.pMax', 60, 200) + F.rng('Rebote en paredes', 's.pBounce', 0, 8, v => Math.round(v / 8 * 100) + '%') + F.rng('Fricción', 's.pFric', 4, 8, v => FRIC[v - 4]) + F.rng('Aceleradores', 's.pBoost', 8, 60));
     h += sec('Flippers', F.rng('Fuerza', 's.pFlip', 16, 60) + F.sel('Velocidad', 's.pFlipT', [[0, 'Rápidos'], [1, 'Normales'], [3, 'Lentos']])); h += sec('Fuerza de los golpes', F.rng('Bumpers', 's.pBump', 10, 120) + F.rng('Slingshots', 's.pSling', 10, 140) + F.rng('Lanzador', 's.pLaunch', 12, 48));
     const pts = v => v * 10, pt2 = v => (v * 100).toLocaleString('es-MX'); h += sec('Puntos', [['Bumper', 'ptBump'], ['Slingshot', 'ptSling'], ['Blanco', 'ptTarget'], ['Luz de carril', 'ptLane'], ['Girador', 'ptSpin']].map(([n, k]) => F.rng(n, 's.' + k, 0, 99, pts)).join('') + [['Todos los blancos', 'ptBank'], ['Todas las luces', 'ptLanes'], ['Hoyo', 'ptHole']].map(([n, k]) => F.rng(n, 's.' + k, 0, 99, pt2)).join(''));
   }
@@ -2952,6 +2957,7 @@ function act(a, el) {
     case 'copyAB': { const f = s.frames, j = (S.frame + 1) % f.length; if (f.length < 2) return; const o = f[S.frame].slice(); begin(); slot().frames[j].splice(0, o.length, ...o); S.frame = j; painted(); renderShelf(); renderHeader(); break; }
     case 'swapAB': { const f = s.frames, j = (S.frame + f.length - 1) % f.length; if (f.length < 2) return; begin(); const t = f[j].slice(); f[j].splice(0, t.length, ...f[S.frame]); f[S.frame].splice(0, t.length, ...t); S.frame = j; painted(); renderShelf(); renderHeader(); break; }
     case 'flipH': case 'flipV': case 'rotTile': { const [t, q] = one(), { w, h } = t; if (a === 'rotTile' && w !== h) { toast('Solo se puede rotar un dibujo cuadrado'); break; } for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) t.arr[y * w + x] = a === 'flipH' ? q[y * w + w - 1 - x] : a === 'flipV' ? q[(h - 1 - y) * w + x] : q[(w - 1 - x) * w + y]; if (t.fam === 'px' && S.clash) for (let i = 0; i < t.arr.length; i += 8) C.fixRow(t.arr, i); painted(); break; }
+    case 'physReset': { commit(); const d = C.newProject(3).settings; PHYS.forEach(([k]) => { p.settings[k] = d[k]; }); dirty(); renderProps(); if (S.ws === 'play') scheduleEmuRestart(); toast('Física original de vuelta. Ctrl+Z la deshace.', 3000); break; }
     case 'clearSpr': { const [t] = one(); t.arr.fill(S.ws === 'tiles' ? S.color2 || 1 : 0); painted(); break; } case 'fontReset': commit(); p.font = null; dirty(); renderAll(); break;
     case 'dupTile': { const u = tileUsage(), T = TS(); let i = 1; while (i < 192 && (u[i] || hasArt(T.tiles[i]))) i++; if (i > 191) return toast('No quedan tiles libres'); commit(); T.tiles[i] = T.tiles[S.tile].slice(); T.beh[i] = T.beh[S.tile]; S.tile = i; dirty(); renderAll(); toast('Copiado en el tile ' + i); break; } case 'useTile': { const b = bgDoc(); S.brush = S.tile; S.tool = 'pen'; S.layer = 'art'; if (b.kind === 'px' || (b.ts | 0) !== S.ts) toast(b.kind === 'px' ? 'Esta pantalla es bitmap: pásala a Tiles para usar el pincel' : `«${docName()}» usa otro tileset: cámbialo en Fondo`, 4000); setWS('maps'); break; }
     case 'addTs': commit(); p.tilesets.push(C.newTileset('Tileset ' + (p.tilesets.length + 1))); S.ts = p.tilesets.length - 1; S.tile = 1; dirty(); setWS('tiles'); break; case 'dupTs': commit(); p.tilesets.push(Object.assign(clone(TS()), { name: (TS().name + ' 2').slice(0, 24) })); S.ts = p.tilesets.length - 1; dirty(); renderAll(); break;
