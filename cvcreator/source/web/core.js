@@ -209,14 +209,31 @@ C.flat = (p, r) => {
 C.flatten = (p) => p.genre === 3 && p.rooms.some(r => r.walls && r.walls.length) ? Object.assign({}, p, { rooms: p.rooms.map(r => C.flat(p, r)) }) : p;
 // ---------- pinball: the ball is where and as big as it is drawn ----------
 // cx, cy: centre of the drawing; r: radius it collides with; want: radius of the drawing. A ball wider than its launch lane collides as wide as the lane.
+// eight points around the ball, the same ones the engine asks for
+C.ballPts = (k) => { const d = Math.round(k * .7071); return [0, -k, d, -d, k, 0, d, d, 0, k, -d, d, -k, 0, -d, -d]; };
+// the table as the ball sees it: walls block, one-way gates do not
+C.ballTable = (p) => {
+  const hol = p.settings.pHollow | 0, b = p.settings.ballStart, n = p.rooms.length, home = Math.min(n - 1, b.room | 0), W = 256, H = 176;
+  const wall = p.rooms.map((q) => { const m = C.flat(p, q), px = C.pixels(p, m, 0), o = new Uint8Array(W * H); for (let i = 0; i < o.length; i++) { const c = (i >> 11) * 32 + ((i & 255) >> 3), v = m.kind === 'px' ? m.beh[c] | 0 : p.tilesets[m.ts | 0].beh[m.frames[0][c]] | 0; o[i] = v >= 5 && px[i] && px[i] !== hol ? 1 : 0; } return o; });
+  const free = (k, P, x, y) => { if (x < 4 || x > 251) return false; for (let i = 0; i < 16; i += 2) { const Y = y + P[i + 1], X = x + P[i]; if (X < 0 || X > 255 || Y >= 0 && Y < H && wall[k][Y * W + X]) return false; } return true; };
+  const flips = p.rooms.map(q => q.ents.filter(e => e.t === 'flipL' || e.t === 'flipR')), any = flips.some(f => f.length);
+  return {
+    near: (r) => { const P = C.ballPts(r); let best = null, bd = 1e9; for (let dy = -24; dy <= 24; dy++) for (let dx = -24; dx <= 24; dx++) { const d = dx * dx + dy * dy, y = b.y + dy; if (d < bd && y >= 8 && y < H && free(home, P, b.x + dx, y)) { bd = d; best = [b.x + dx, y]; } } return best; },
+    reach: (a, r) => { const P = C.ballPts(r), seen = p.rooms.map(() => new Uint8Array(W * H)), st = [[home, a[0], a[1]]]; seen[home][a[1] * W + a[0]] = 1;
+      while (st.length) { const [k, x, y] = st.pop(); if (any ? flips[k].some(e => Math.abs(x - e.x) < 28 && Math.abs(y - e.y) < 14) : k === n - 1 && y >= H - 2) return true;
+        for (const [dx, dy] of [[0, 1], [1, 0], [-1, 0], [0, -1]]) { let q = k, X = x + dx, Y = y + dy; if (Y < 0) { if (!q) continue; q--; Y = H - 1; } else if (Y >= H) { if (q === n - 1) continue; q++; Y = 0; } const i = Y * W + X; if (X < 0 || X > 255 || seen[q][i]) continue; seen[q][i] = 1; if (free(q, P, X, Y)) st.push([q, X, Y]); } }
+      return false; },
+  };
+};
 C.ballInfo = (p) => {
   const f = p.sprites.ball.frames[0]; let x0 = 16, x1 = -1, y0 = 16, y1 = -1; f.forEach((v, i) => { if (!v) return; const x = i & 15, y = i >> 4; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); });
-  if (x1 < 0) return { cx: 4, cy: 4, r: 4, want: 4, lane: 99, empty: true };
+  const empty = x1 < 0; if (empty) { x0 = y0 = 0; x1 = y1 = 7; }
   const want = Math.max(x1 - x0 + 1, y1 - y0 + 1) / 2, cx = Math.round((x0 + x1 + 1) / 2), cy = Math.round((y0 + y1 + 1) / 2); let r = Math.max(2, Math.min(6, Math.round(want))), lane = 99;
-  if (r > 4) { const b = p.settings.ballStart, q = p.rooms[Math.min(p.rooms.length - 1, b.room | 0)], m = C.flat(p, q), px = C.pixels(p, m, 0), hol = p.settings.pHollow | 0, beh = (i) => m.kind === 'px' ? m.beh[i] | 0 : p.tilesets[m.ts | 0].beh[m.frames[0][i]] | 0, solid = (x, y) => { const c = px[y * 256 + x]; return beh((y >> 3) * 32 + (x >> 3)) >= 5 && c && c !== hol; };
-    for (let y = Math.max(0, b.y - 48); y <= Math.min(175, b.y); y++) for (let d = 0; d <= 6; d++) if (b.x - d < 0 || b.x + d > 255 || solid(b.x - d, y) || solid(b.x + d, y)) { lane = Math.min(lane, d - 1); break; }
-    r = Math.max(4, Math.min(r, lane)); }
-  return { cx, cy, r, want, lane };
+  // the biggest size, up to the one drawn, that gets from the plunger to the paddles through the walls of the table
+  const T = C.ballTable(p), full = r; let at = null, out = false;
+  for (let k = r; k >= Math.min(3, r) && !out; k--) { const a = T.near(k); if (!a) continue; if (!at) at = a; if (T.reach(a, k)) { r = k; at = a; out = true; } }
+  if (!out) r = Math.min(r, 4); if (r < full) lane = r;
+  return { cx, cy, r, want, lane, out, empty, x: at ? at[0] : p.settings.ballStart.x, y: at ? at[1] : p.settings.ballStart.y };
 };
 // ---------- review of a project: things that would break the game or surprise the player ----------
 C.check = (p) => {
@@ -243,7 +260,7 @@ C.check = (p) => {
   });
   if (g === 1 && !p.rooms.some(r => r.objs.some(o => o.t === 5) || r.goal > 2)) say(2, 'El mundo no tiene salida ni meta: el juego no se puede terminar.');
   if (g === 2 && !p.rooms.some(r => (r.rules || []).some(q => q.acts.some(a => a[0] === 8)))) say(1, 'Ninguna regla usa «Ganar el juego».');
-  if (g === 3) { const b = st.ballStart, r = p.rooms[b.room | 0]; if (!r) say(2, 'El lanzador está en una mesa que ya no existe.'); else if (wall(beh(r, b.x >> 3, Math.min(21, b.y >> 3)))) say(1, 'La bola empieza dentro de una pared.', b.room | 0, [b.x, b.y]); }
+  if (g === 3) { const b = st.ballStart, r = p.rooms[b.room | 0]; if (!r) say(2, 'El lanzador está en una mesa que ya no existe.'); else { const B = C.ballInfo(p); if (!B.out) say(1, 'La bola no puede llegar del resorte a los flippers: el carril está cerrado o es muy angosto.', b.room | 0, [b.x, b.y]); else if (Math.abs(B.x - b.x) > 5 || Math.abs(B.y - b.y) > 5) say(1, 'La bola empieza dentro de una pared: el juego la mueve al hueco más cercano.', b.room | 0, [b.x, b.y]); } }
   p.enemies.forEach(e => { if (g < 2 && e.shoot && e.cad < 20) say(1, `«${e.name}» dispara demasiado seguido.`); });
   return L;
 };
@@ -362,13 +379,13 @@ C.build = (TPL, p, opt = {}) => {
   const c1 = (id) => S(id).cols[0], c2 = (id) => S(id).cols[1];
   if (g < 2) { cfg('plGfx', blob(bytes('player'))); cfg('plC1', c1('player')); cfg('plC2', c2('player')); cfg('misc', blob([...one('shot'), ...one('eshot'), ...one('mover'), ...bytes('heavy'), ...bytes('light'), ...one('blast')])); cfg('mc', [c1('shot'), c1('eshot'), c1('heavy'), c2('heavy'), c1('light'), c2('light'), c1('blast'), c1('mover')]); }
   else if (g === 2) { cfg('plGfx', blob(bytes('hero'))); cfg('plC1', c1('hero')); cfg('plC2', c2('hero')); cfg('misc', blob(bytes('cursor'))); cfg('mc', [c1('cursor'), c2('cursor')]); const its = p.items.slice(0, 40).flatMap(i => C.quad(onto(i.art, st.pan[1] || 1))); const [P, K] = gfxOf(its); cfg('itemGfx', blob([...C.lz(P), ...C.lz(K)])); }
-  else { cfg('plGfx', blob(one('flipper'))); cfg('misc', blob([...one('ball'), ...one('flipper')])); cfg('mc', [c1('ball'), c1('flipper')]); const B = C.ballInfo(p), k = B.r, d = Math.round(k * .7071); cfg('ballX', B.cx); cfg('ballY', B.cy); cfg('ballE', k - 4); cfg('ballPts', [0, -k, d, -d, k, 0, d, d, 0, k, -d, d, -k, 0, -d, -d]); }
+  else { cfg('plGfx', blob(one('flipper'))); cfg('misc', blob([...one('ball'), ...one('flipper')])); cfg('mc', [c1('ball'), c1('flipper')]); const B = C.ballInfo(p), k = B.r; cfg('ballX', B.cx); cfg('ballY', B.cy); cfg('ballE', k - 4); cfg('ballPts', C.ballPts(k)); }
   const col = (a) => ((a[0] & 15) << 4) | (a[1] & 15), song = (i) => i === undefined || i < 0 || !mus.songs[i] ? 255 : i, A = p.music.assign;
   const V = { genre: g, boot: opt.boot | 0, bootArg: opt.arg | 0, nRooms: rooms.length, txtCol: col(st.txt), hudCol: col(st.hud), backdrop: back, splashT: st.splashT, splashFx: st.splashFx, titleRow: st.titleRow, startRow: st.startRow, startFix: st.startFix, recRow: g === 2 ? 24 : st.recRow, scoreRow: st.scoreRow, trans: st.trans, transSpd: st.transSpd, musTitle: song(A.title), musOver: song(A.gameover), musWin: song(A.win), musBoss: song(A.boss), sound: st.sound,
     pSpeed: st.speed, pAccel: st.accel, pJump: st.jump, pJumpHi: st.jumpHi, pGrav: st.grav, pFall: st.fall, glide: st.glide, fuel: st.fuel, lives: st.lives, energy: st.energy, invT: st.inv, abil: st.abil.reduce((a, v, i) => a | (v ? 1 << i : 0), 0), shotV: st.shotV, shotT: st.shotT, shotMax: st.shotMax, hazard: st.hazard, hbL: st.boxL, hbR: st.boxR, hbY: st.boxT, hudTop: st.hudTop, hudBig: st.hudBig, hudShow: st.hudShow, start: Math.min(rooms.length - 1, st.startRoom | 0), contN: st.cont, ebV: st.ebV, pushV: st.push, throwV: st.throwV,
     nItems: p.items.length, hero: st.hero ? (g === 2 && S('hero').frames.every(f => f.slice(0, 256).every(v => !v)) ? 2 : 1) : 0, heroV: st.heroV, curV: st.curV, panCol: col(st.pan), typeT: st.textV, startX: 0, startY: 0, pinGrav: st.pGrav, pinMax: st.pMax, pinBounce: st.pBounce, pinFlip: st.pFlip, pinFlipT: st.pFlipT, pinBump: st.pBump, pinSling: st.pSling, pinLaunch: st.pLaunch, pinBalls: st.pBalls, pinSave: st.pSave, pinTilt: st.pTilt, pinExtra: ((st.pExtra / 10 | 0) << 4) | st.pExtra % 10, pinFric: st.pFric, pinBoost: st.pBoost,
     ptBump: st.ptBump, ptSling: st.ptSling, ptTarget: st.ptTarget, ptBank: st.ptBank, ptLane: st.ptLane, ptLanes: st.ptLanes, ptSpin: st.ptSpin, ptHole: st.ptHole };
-  if (g === 3) { V.start = Math.min(rooms.length - 1, st.ballStart.room | 0); V.startX = st.ballStart.x; V.startY = st.ballStart.y; }
+  if (g === 3) { V.start = Math.min(rooms.length - 1, st.ballStart.room | 0); const B = C.ballInfo(p); V.startX = B.x; V.startY = B.y; }
   Object.entries(V).forEach(([k, v]) => cfg(k, v));
   // ---- layout: everything in 32 KB if it fits, otherwise a MegaCart (last 16 KB fixed, the rest switched) ----
   const TOP = 0x7FC0; if (home.length > TOP) throw new Error('Demasiadas pantallas y objetos: los datos principales pasan de 32 KB. Quita pantallas, objetos o reglas.');

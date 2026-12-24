@@ -26,6 +26,36 @@ function drawEmuTV() { // "Consola" theme: an old television and a joystick with
 }
 const KEYMAP = { ArrowUp: 0, ArrowRight: 1, ArrowDown: 2, ArrowLeft: 3, KeyZ: 4, KeyX: 5 }, padKey = (e) => /^(Digit|Numpad)\d$/.test(e.code) ? e.code.slice(-1) : e.code === 'Enter' || e.code === 'NumpadMultiply' ? '*' : e.key === '#' || e.code === 'NumpadDivide' ? '#' : null; let padPrev = 0;
 let padOK = !!navigator.getGamepads; // some viewers forbid gamepads: play goes on without them
-function pollPad() { let gp = null; if (padOK) try { gp = [...navigator.getGamepads()].find(g => g); } catch (e) { padOK = false; } if (!gp || !emu) return; const b = (i) => gp.buttons[i] && gp.buttons[i].pressed, ax = gp.axes || []; let m = 0; [b(12) || ax[1] < -.5, b(15) || ax[0] > .5, b(13) || ax[1] > .5, b(14) || ax[0] < -.5, b(0) || b(4), b(1) || b(2) || b(5)].forEach((v, i) => { if (v) m |= 1 << i; }); if (b(9) || b(8)) m |= 64; if (m !== padPrev) { for (let i = 0; i < 6; i++) if ((m ^ padPrev) >> i & 1) emu.setKey(i, m >> i & 1); if ((m ^ padPrev) & 64) emu.setPad('*', !!(m & 64)); padPrev = m; } }
+// Gamepads. Each control has a list of inputs: a number is a button, 'a0-' an axis pushed to one side, 'h1' a side of the cross that some old pads report as one axis.
+// Left things of the pad do left things of the game: in pinball the left shoulder, trigger and face button move the left paddle.
+const PADN = [['Arriba', 'Derecha', 'Abajo', 'Izquierda', 'Saltar', 'Disparar o jalar', 'Pausa'], ['Arriba', 'Derecha', 'Abajo', 'Izquierda', 'Acción', 'Mirar', 'Pausa'], ['Empujar la mesa', 'Flipper derecho', 'Lanzar la bola', 'Flipper izquierdo', '', '', 'Pausa']];
+const padSet = () => isPin() ? 2 : isAdv() ? 1 : 0, PADORD = [[3, 1, 0, 2, 4, 5, 6], [3, 1, 0, 2, 4, 5, 6], [3, 1, 2, 0, 6]];
+const PADF = [[[3], [], [], [], [0, 4], [1, 2, 5, 6, 7], [8, 9]], [[], [], [], [], [0, 4, 6], [1, 2, 3, 5, 7], [8, 9]], [[3], [1, 5, 7], [0], [2, 4, 6], [], [], [8, 9]]];
+const padDefault = (gp, k) => { const std = gp.mapping === 'standard', F = std || k !== 2 ? PADF[k] : [[3], [2, 5, 7], [1], [0, 4, 6], [], [], [8, 9]], D = [['a1-', 'h0'], ['a0+', 'h1'], ['a1+', 'h2'], ['a0-', 'h3']]; return F.map((l, i) => i > 3 ? l.slice() : [...l, ...(std ? [12 + [0, 3, 1, 2][i]] : []), ...(std ? D[i].slice(0, 1) : D[i])]); };
+const padKeyOf = (gp, k) => 'pad.' + k + '.' + gp.id, padMaps = {};
+function padMap(gp, k) { const id = padKeyOf(gp, k); if (padMaps[id]) return padMaps[id]; const M = padDefault(gp, k); try { const own = JSON.parse(LS.get(id) || 'null'); if (own) { const used = own.flat(); M.forEach((l, i) => { const has = own[i] && own[i].length; M[i] = [...(has ? own[i] : []), ...l.filter(x => !used.includes(x) && (!has || typeof x === 'string' || x > 11))]; /* the cross always works */ }); } } catch (e) {} return padMaps[id] = M; }
+const HAT = [-1, -5 / 7, -3 / 7, -1 / 7, 1 / 7, 3 / 7, 5 / 7, 1]; // up, up-right, right... clockwise; at rest it reads out of range
+const padHat = (gp) => { const v = gp.mapping === 'standard' ? undefined : gp.axes[9]; return v === undefined || v === 0 ? -1 : HAT.findIndex(h => Math.abs(h - v) < .05); };
+const padIn = (gp, x) => { if (typeof x === 'number') { const b = gp.buttons[x]; return !!b && (b.pressed || b.value > .5); } if (x[0] === 'h') { const h = padHat(gp), c = +x[1] * 2; return h >= 0 && [c, (c + 1) % 8, (c + 7) % 8].includes(h); } const v = gp.axes[+x.slice(1, -1)] || 0; return x.endsWith('-') ? v < -.5 : v > .5; };
+const padList = () => { if (!padOK) return []; try { return [...navigator.getGamepads()].filter(g => g && g.connected !== false); } catch (e) { padOK = false; return []; } };
+let padAsk = null;
+function pollPad() {
+  const L = padList(); if (padAsk) { padLearn(L); return; } if (!emu || !L.length && !padPrev) return;
+  const k = padSet(); let m = 0; for (const gp of L) padMap(gp, k).forEach((l, i) => { if (l.some(x => padIn(gp, x))) m |= 1 << i; });
+  const d = m ^ padPrev; if (!d) return; for (let i = 0; i < 6; i++) if (d >> i & 1) emu.setKey(i, m >> i & 1); if (d & 64) emu.setPad('*', !!(m & 64)); if (d & 4 && k === 2) emu.setPad('0', !!(m & 4)); /* the launch button also starts the game */ padPrev = m;
+}
+// «Configurar control»: asks for the buttons one by one, for the pad that answers first
+function padSetup() { if (!padOK) { info('Control', '<p>Este visor no deja usar controles. Abre CVCreator en el navegador.</p>'); return; } if (emu) { for (let i = 0; i < 6; i++) emu.setKey(i, 0); emu.setPad('*', 0); } padPrev = 0; padAsk = { k: padSet(), n: 0, own: [], id: null, wait: true, rest: {} }; padShow(); }
+function padShow() {
+  const A = padAsk, o = PADORD[A.k];
+  ask('Configurar control', `<p>${A.id ? '' : 'Presiona un botón para despertar el control. '}Paso ${A.n + 1} de ${o.length}. Presiona en tu control:</p><p style="font-size:20px;text-align:center"><b>${PADN[A.k][o[A.n]]}</b></p>`, [['no', 'Cancelar'], ['orig', 'Usar el original'], ['skip', 'Saltar este', 'pri']]).then(v => {
+    if (padAsk !== A || v === 'next') return; if (v === 'skip') { padNext(); return; } if (v === 'orig') { const L = padList(); (A.gp ? [A.gp] : L).forEach(g => { LS.del(padKeyOf(g, A.k)); delete padMaps[padKeyOf(g, A.k)]; }); toast('El control volvió a sus botones originales.', 2600); } padAsk = null; });
+}
+function padNext() { const A = padAsk, o = PADORD[A.k]; A.wait = true; if (++A.n < o.length) { if (askDone) { const f = askDone; f('next'); } padShow(); return; } padAsk = null; if (askDone) askDone('next'); if (A.gp && A.own.some(l => l)) { const id = padKeyOf(A.gp, A.k); LS.set(id, JSON.stringify(Array.from({ length: 7 }, (_, i) => A.own[i] || []))); delete padMaps[id]; toast('Listo: tu control quedó guardado en este equipo.', 2600); } }
+function padLearn(L) {
+  const A = padAsk; let hit = null;
+  for (const gp of L) { if (A.id && gp.id !== A.id) continue; const c = [...gp.buttons.keys()]; [0, 1, 2, 3].forEach(h => { if (gp.axes.length > 9) c.push('h' + h); }); gp.axes.slice(0, 9).forEach((v, i) => c.push('a' + i + '-', 'a' + i + '+')); const R = A.rest[gp.index] || (A.rest[gp.index] = new Set(c.filter(x => typeof x === 'string' && x[0] === 'a' && padIn(gp, x)))); /* triggers that rest at one end */ const x = c.find(y => !R.has(y) && padIn(gp, y)); if (x !== undefined) { hit = [gp, x]; break; } }
+  if (A.wait) { if (!hit) A.wait = false; return; } if (!hit) return; const [gp, x] = hit; A.id = gp.id; A.gp = gp; const a = PADORD[A.k][A.n]; if (!A.own.some(l => l && l.includes(x))) A.own[a] = [x]; padNext();
+}
 function loop(now) { animT++; if (S.ws === 'play') { pollPad(); emuStep(now); } else if (S.ws === 'sound') sndStep(now); else if (S.ws === 'enemies') drawNow(); else if (S.ws === 'sprites') { if (animT % 6 === 0) animPrev(); } else if ((S.ws === 'level' && animT % 6 === 0 || S.ws === 'maps' && (S.bgPlay || selNow()) && animT % 3 === 0 || S.ws === 'world' && animT % 15 === 0) && !document.hidden) drawNow(); requestAnimationFrame(loop); }
 function animPrev() { const c = $('#animPrev'); if (!c) return; const s = slot(), n = s.frames.length, seq = n === 6 ? [1, 0, 2, 0] : n === 3 && s.id === 'hero' ? [1, 0, 2, 0] : n === 3 ? [0, 1, 2, 1] : [0, 1]; paintPx(c, s.frames[seq[Math.floor(animT / 10) % seq.length]] || s.frames[0], s.w, s.h, lookOf(s)); }

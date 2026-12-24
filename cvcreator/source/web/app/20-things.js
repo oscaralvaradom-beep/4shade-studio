@@ -20,7 +20,7 @@ function boxOf(key) {
   if (k === 'obj') return [o.x * 8, o.y * 8, 16, 16]; if (k === 'ent') return entBox(o); if (k === 'wall') return wallBox(o); if (k === 'spot') return [o.x * 8, o.y * 8, o.w * 8, o.h * 8];
   if (k === 'ball') { const r = ballInfo().r; return [o.x - r, o.y - r, r * 2, r * 2]; } if (isAdv()) return [o.x - 8, o.y - 32, 16, 32]; return [o.x, o.y, 16, 16];
 }
-let ballC = null; const ballInfo = () => ballC && ballC.v === gfxV && ballC.p === S.p ? ballC.i : (ballC = { v: gfxV, p: S.p, i: C.ballInfo(S.p) }).i;
+let ballC = null; const ballInfo = () => ballC && ballC.p === S.p && (ballC.v === gfxV || lvDrag) ? ballC.i : (ballC = { v: gfxV, p: S.p, i: C.ballInfo(S.p) }).i;
 const ballHere = () => isPin() && (S.p.settings.ballStart.room | 0) === S.room;
 const allKeys = () => { const r = R(), L = []; (r.walls || []).forEach((_, i) => L.push('wall:' + i)); (r.spots || []).forEach((_, i) => L.push('spot:' + i)); (r.objs || []).forEach((_, i) => L.push('obj:' + i)); (r.ents || []).forEach((_, i) => L.push('ent:' + i)); if (isPin()) { if (ballHere()) L.push('ball'); } else L.push('start'); return L; };
 function wallHit(w, x, y) { // near its drawing
