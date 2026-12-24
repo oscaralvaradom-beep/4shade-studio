@@ -67,6 +67,19 @@ mdy: .res 2
 mbt: .res 2
 prevmb: .res 2
 sprt_: .res 2
+an_n: .res 2           ; moving pictures: how many frames (0 = still), frames of screen for each,
+an_spd: .res 2
+an_tabs: .res 8        ; their tables of strips
+an_spans: .res 2       ; and what changes in each row: first byte, bytes
+an_t: .res 2
+an_f: .res 2
+an_busy: .res 2
+an_row: .res 2         ; next row to refresh
+an_top: .res 2         ; first of the 32 rows that are in video memory
+an_b: .res 2
+an_off: .res 2
+demo: .res 2           ; it plays by itself
+idle: .res 2
 .export oam,txtd
 
 .segment "CODE"
@@ -352,7 +365,129 @@ dma_vram:              ; the same at once, with the screen off. Y = VRAM address
   A16
 @x: rts
 
+an_init:               ; A = picture
+  stz an_n
+  stz an_f
+  stz an_busy
+  stz an_top
+  ldx cfg+CFG::animpt*2
+  beq @x
+  asl
+  adc cfg+CFG::animpt*2
+  tax
+  lda f:$810000,x
+  beq @x
+  tax
+  ldy #0
+: lda f:$810000,x
+  sta an_n,y
+  inx
+  inx
+  iny
+  iny
+  cpy #14
+  bne :-
+  lda an_spd
+  sta an_t
+@x: rts
+an_step:               ; changes the frame of the picture, as many rows per blank as there is time for
+  lda an_n
+  jeq @x
+  lda an_off
+  jne @x
+  lda bright
+  cmp #$80
+  jeq @x
+  lda an_t
+  beq :+
+  dec an_t
+: lda an_busy
+  bne @go
+  lda an_t
+  jne @x
+  lda an_spd
+  sta an_t
+  lda an_f
+  inc
+  cmp an_n
+  bcc :+
+  lda #0
+: sta an_f
+  asl
+  tax
+  lda an_tabs,x
+  sta pic_tab          ; rows that come in from now on are already of this frame
+  lda an_top
+  sta an_row
+  inc an_busy
+@go:
+  lda #3072
+  ldx dqn
+  beq :+
+  lda #1024
+  cpx #21
+  jcs @x
+: sta an_b
+@l: lda an_row
+  sec
+  sbc an_top
+  bpl :+
+  lda an_top
+  sta an_row
+  lda #0
+: cmp #32
+  bcs @done
+  lda an_row
+  cmp pic_h
+  bcs @done
+  asl
+  asl
+  adc an_spans
+  tax
+  lda f:$810002,x
+  beq @n
+  sta t0
+  lda an_b
+  sec
+  sbc t0
+  bcc @x
+  ldy dqn
+  cpy #150
+  bcs @x
+  sta an_b
+  lda f:$810000,x
+  sta t1
+  lda an_row
+  asl
+  asl
+  adc pic_tab
+  tax
+  lda f:$810002,x
+  sta p0+2
+  lda f:$810000,x
+  clc
+  adc t1
+  sta p0
+  lda an_row
+  and #31
+  xba
+  asl
+  lsr t1
+  clc
+  adc t1
+  adc #V_BG
+  tax
+  lda t0
+  ldy #$80
+  jsr dq_add
+@n: inc an_row
+  bra @l
+@done:
+  stz an_busy
+@x: rts
+
 wait:                  ; ends the frame: shows it and waits for the next one
+  jsr an_step
   jsr snd_pump
   lda flash
   beq :+
@@ -1055,6 +1190,9 @@ obj_reset:
   jsr oam_begin
   jmp oam_end
 pic_load:              ; A = picture. The screen must be off
+  pha
+  jsr an_init
+  pla
   asl
   asl
   asl
@@ -1361,6 +1499,8 @@ title:
   lda cfg+CFG::titlepic*2
   jsr whole_pic
   stz sel
+  stz demo
+  stz idle
   jsr save_ok
   sta cont
   sta sel
@@ -1435,7 +1575,23 @@ title:
   bcc @t1
   lda #0
 @t1: sta sel
-:
+: lda cfg+CFG::attract*2
+  beq @nod
+  lda pad
+  ora mdx
+  ora mdy
+  ora mbt
+  beq :+
+  stz idle
+: inc idle
+  lda idle
+  cmp cfg+CFG::attract*2
+  bcc @nod
+  inc demo              ; nobody is there: it shows itself
+  jsr fade_out
+  lda #0
+  jmp game_start
+@nod:
   jsr pressed
   jeq @l
   lda #0
@@ -1456,7 +1612,6 @@ pressed:               ; any button?
   lda mbt
   and #$0100
 : rts
-.export pressed
 
 over_or_end:           ; A = picture, Y = song, X = text
   phx
@@ -1559,6 +1714,7 @@ do_pause:
   beq @x
   lda #$0400
   jsr sndcmd
+  inc an_off
   lda #7
   sta bright
 : jsr wait
@@ -1567,6 +1723,7 @@ do_pause:
   beq :-
   lda #15
   sta bright
+  stz an_off
   lda #$0500
   jsr sndcmd
 @x: rts

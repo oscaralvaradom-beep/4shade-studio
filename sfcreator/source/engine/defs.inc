@@ -53,6 +53,8 @@ V_MAP1  = $7800
   titlerow
   splash
   nending
+  animpt                ; for each picture, its other frames or 0 (bank $81)
+  attract               ; frames on the title before the demonstration, 0 = never
   g0                    ; from here on, of each kind of game
 .endenum
 G = CFG::g0*2
@@ -75,4 +77,4 @@ G = CFG::g0*2
 .global cfg,lv,bright,hdman,bg1x,bg1y,bg2x,bg2y,shake,flash,curmus,mouse,mdx,mdy,mbt,pic_w,pic_h,fixcol,tmain
 .global wait,sfx,music,rand,smul,mulu,atan,sintab,dq_add,dma_vram,txt_put,txt_clear,txt_num,txt_str,txt_center,txt_find,row_clear,mark
 .global fade_in,fade_out,oam_begin,oam_end,emit_frame,load_level,pic_load,pic_strip,screen_off,save_sum,do_pause,title,gameover,ending,obj_reset
-.global game_start,game_init,game_name
+.global game_start,game_init,game_name,demo,an_top,pressed
