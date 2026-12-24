@@ -67,7 +67,7 @@ mdy: .res 2
 mbt: .res 2
 prevmb: .res 2
 sprt_: .res 2
-.export oam
+.export oam,txtd
 
 .segment "CODE"
 .a8
@@ -1114,16 +1114,32 @@ pic_load:              ; A = picture. The screen must be off
   lda #4096
   ldy #V_FONT
   jsr dma_vram
-  ldy #V_MAP1          ; empty maps
-  ldx #$1000
+  ldx #$0015            ; empty maps. By columns there is a layer in front, whose last tile is empty
+  ldy #0
+  lda pic_mode
+  beq @maps
+  ldy #V_BG+1023*16
   sty $2116
+  ldx #16
 : stz $2118
+  dex
+  bne :-
+  ldx #$0017
+  ldy #1023
+@maps:
+  stx tmain
+  sty t0
+  ldy #V_MAP1
+  ldx #$0800
+  lda t0
+  sty $2116
+: sta $2118
   dex
   bne :-
   ldy #V_MAP2
   ldx #$0800
   sty $2116
-: stz $2118
+: sta $2118
   dex
   bne :-
   jsr set_grad
