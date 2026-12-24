@@ -239,7 +239,7 @@ body[data-ws=play] #vpgizmo{display:none}#vpwrap:fullscreen{background:#000}
     <div class="menu" id="mFile"><button class="mb">Archivo</button><div class="dd">
       <button data-a="splash">Nuevo proyecto…</button><button data-a="open">Abrir proyecto… <kbd>Ctrl O</kbd></button><button data-a="recent">Recientes…</button><hr>
       <button data-a="save">Guardar proyecto <kbd>Ctrl S</kbd></button><button data-a="restorePrev">Recuperar la sesión anterior</button><hr>
-      <button data-a="import">Importar imagen… <kbd>Ctrl I</kbd></button><button data-a="png">Guardar este dibujo como PNG</button><hr>
+      <button data-a="import">Importar fondo o sprite… <kbd>Ctrl I</kbd></button><button data-a="png">Guardar este dibujo como PNG</button><hr>
       <button data-a="review">Revisar proyecto</button><button data-a="export">Exportar ROM .sfc <kbd>Ctrl E</kbd></button></div></div>
     <div class="menu" id="mEdit"><button class="mb">Editar</button><div class="dd">
       <button data-a="undo">Deshacer <kbd>Ctrl Z</kbd></button><button data-a="redo">Rehacer <kbd>Ctrl Y</kbd></button><hr>
@@ -263,14 +263,14 @@ body[data-ws=play] #vpgizmo{display:none}#vpwrap:fullscreen{background:#000}
   <div id="status"></div>
 </div>
 <div class="modal" id="splash"><div class="dlg">
-  <div id="splashArt"><canvas id="splashCv" width="320" height="116"></canvas><div class="ver">v0.1</div></div>
+  <div id="splashArt"><canvas id="splashCv" width="320" height="116"></canvas><div class="ver">v0.2</div></div>
   <div class="spcols"><div><h5>Nuevo proyecto</h5>
       <button class="splink" data-new="pin1">Pinball «Nebulosa» <em>demo de una pantalla</em></button><button class="splink" data-new="pin2">Pinball «Torre del Dragón» <em>demo de dos pantallas</em></button><button class="splink" data-new="adv">Point &amp; click «La mansión Vesper» <em>demo de 3 cuartos</em></button><hr style="border:0;border-top:1px solid var(--g333333,#333)">
       <button class="splink" data-new="blankPin">Pinball nuevo <em>una pantalla</em></button><button class="splink" data-new="blankPin2">Pinball nuevo <em>dos pantallas</em></button><button class="splink" data-new="blankAdv">Point &amp; click nuevo <em>un cuarto vacío</em></button></div>
     <div><h5>Abrir</h5><button class="splink" data-a="continue" id="spCont">Continuar <em id="spContInfo"></em></button><button class="splink" data-a="recent">Recientes… <em>en este navegador</em></button><button class="splink" data-a="open">Abrir proyecto… <em>.sfcreator.json</em></button></div></div>
 </div></div>
 <div class="modal" id="imp"><div class="dlg"><header>Importar imagen <button class="btn" data-close>✕</button></header>
-  <div class="body"><div class="drop" id="drop">Suelta aquí una imagen, o toca para elegirla<br><small>PNG, JPG, GIF o WebP</small></div>
+  <div class="body"><p class="hint" id="impWhere"></p><div class="drop" id="drop">Suelta aquí una imagen, o toca para elegirla<br><small>PNG, JPG, GIF o WebP. También hojas de sprites y varias imágenes a la vez</small></div>
     <div id="impRes" style="display:none"><div class="imgrid"><div><div class="hint">Original</div><canvas id="impSrc"></canvas></div><div><div class="hint">Como se verá en la consola</div><canvas id="impDst"></canvas></div></div><div class="imgrid"><div class="det" id="impDet"></div><div id="impOpt"></div></div></div></div>
   <footer><button class="btn" data-close>Cancelar</button><button class="btn pri" id="impGo" disabled>Importar</button></footer></div></div>
 <div class="modal" id="info"><div class="dlg" style="width:min(640px,94vw)"><header><span id="infoT"></span><button class="btn" data-close>✕</button></header><div class="body" id="infoB"></div><footer><button class="btn pri" data-close>Entendido</button></footer></div></div>
