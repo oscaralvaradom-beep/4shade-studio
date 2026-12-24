@@ -1,0 +1,11 @@
+# SFCreator
+
+Editor de juegos para Super Nintendo que exporta ROMs .sfc: pinball (mesas de una a tres pantallas) y point & click. Próximamente: plataformas, shmup, RPG/aventura y carreras Modo 7.
+
+Abrir: https://oscaralvaradom-beep.github.io/4shade-studio/sfcreator/
+
+- `index.html`: la app completa (un solo archivo), con emulador para probar.
+- `demos/`: ROMs de ejemplo.
+- `source/engine/`: motores en ensamblador 65816 y SPC700 (`build.sh`, necesita cc65).
+- `source/web/`: el editor (`python3 build.py` arma `index.html`).
+- `source/engine/wip/`: borradores de los géneros que siguen.
