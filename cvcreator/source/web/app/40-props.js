@@ -100,6 +100,9 @@ function enemyProps() {
   if (isPin()) h += F.rng('Puntos', 'e.pts', 0, 99, v => v * 10); h = sec(NM().en, h + btns([['editSprite', 'Editar sprite', 'pri'], ['dupEnemy', 'Duplicar'], ['delEnemy', 'Borrar']]));
   if (isPlat()) h += sec('Disparo', F.sel('Dispara', 'e.shoot', C.SHOOT) + (e.shoot ? F.rng('Cada', 'e.cad', 20, 250, secs) : '')); h += sec('Colores', F.col('Color 1', 'e.cols.0') + F.col('Color 2', 'e.cols.1')); return h;
 }
+// pinball physics that «Restablecer la física» puts back; rules and points are left alone
+const PHYS = [['pGrav', 'gravedad'], ['pMax', 'velocidad máxima'], ['pBounce', 'rebote'], ['pFric', 'fricción'], ['pBoost', 'aceleradores'], ['pFlip', 'fuerza de flippers'], ['pFlipT', 'velocidad de flippers'], ['pBump', 'bumpers'], ['pSling', 'slingshots'], ['pLaunch', 'lanzador']];
+const FRIC = ['Mucha', 'Bastante', 'Media', 'Poca', 'Casi nada'], physTxt = (k, v) => k === 'pBounce' ? Math.round(v / 8 * 100) + '%' : k === 'pFric' ? FRIC[v - 4] : k === 'pFlipT' ? ['Rápidos', 'Normales', '', 'Lentos'][v] : String(v);
 function playProps() {
   const st = S.p.settings, px = v => (v / 16).toFixed(2).replace('.', ',') + ' px'; let h = '';
   if (isPlat()) {
@@ -113,7 +116,9 @@ function playProps() {
     h += sec('Juego', F.sel('Protagonista', 's.hero', ['Sin protagonista (primera persona)', 'Camina por la escena']) + F.sel('Empieza en', 's.startRoom', roomOpts()) + F.rng('Velocidad al caminar', 's.heroV', 1, 4) + F.rng('Velocidad del puntero', 's.curV', 1, 5) + F.rng('Velocidad del texto', 's.textV', 0, 5, v => v ? v + (v === 1 ? ' cuadro por letra' : ' cuadros por letra') : 'Al instante'));
   } else {
     h += sec('Reglas', F.rng('Bolas', 's.pBalls', 1, 9) + F.rng('Salvar bola', 's.pSave', 0, 30, v => v ? v + ' s' : 'No') + F.rng('Bola extra cada', 's.pExtra', 0, 99, v => v ? (v * 10000).toLocaleString('es-MX') : 'Nunca') + F.rng('Empujones antes del tilt', 's.pTilt', 0, 8, v => v ? String(v) : 'Sin tilt'));
-    h += sec('Física', F.rng('Inclinación (gravedad)', 's.pGrav', 2, 14) + F.rng('Velocidad máxima', 's.pMax', 60, 200) + F.rng('Rebote en paredes', 's.pBounce', 0, 8, v => Math.round(v / 8 * 100) + '%') + F.rng('Fricción', 's.pFric', 4, 8, v => ['Mucha', 'Bastante', 'Media', 'Poca', 'Casi nada'][v - 4]) + F.rng('Aceleradores', 's.pBoost', 8, 60));
+    const D0 = C.newProject(3).settings, mod = PHYS.filter(([k]) => st[k] !== D0[k]);
+    h += sec('Volver a lo original', (mod.length ? hint('Cambiaste: ' + mod.map(([k, n]) => `${n} (original: ${physTxt(k, D0[k])})`).join(', ') + '.') : hint('La física y los golpes están en sus valores originales.')) + btns([['physReset', 'Restablecer la física', mod.length ? 'pri' : '', !mod.length]]));
+    h += sec('Física', F.rng('Inclinación (gravedad)', 's.pGrav', 2, 14) + F.rng('Velocidad máxima', 's.pMax', 60, 200) + F.rng('Rebote en paredes', 's.pBounce', 0, 8, v => Math.round(v / 8 * 100) + '%') + F.rng('Fricción', 's.pFric', 4, 8, v => FRIC[v - 4]) + F.rng('Aceleradores', 's.pBoost', 8, 60));
     h += sec('Flippers', F.rng('Fuerza', 's.pFlip', 16, 60) + F.sel('Velocidad', 's.pFlipT', [[0, 'Rápidos'], [1, 'Normales'], [3, 'Lentos']])); h += sec('Fuerza de los golpes', F.rng('Bumpers', 's.pBump', 10, 120) + F.rng('Slingshots', 's.pSling', 10, 140) + F.rng('Lanzador', 's.pLaunch', 12, 48));
     const pts = v => v * 10, pt2 = v => (v * 100).toLocaleString('es-MX'); h += sec('Puntos', [['Bumper', 'ptBump'], ['Slingshot', 'ptSling'], ['Blanco', 'ptTarget'], ['Luz de carril', 'ptLane'], ['Girador', 'ptSpin']].map(([n, k]) => F.rng(n, 's.' + k, 0, 99, pts)).join('') + [['Todos los blancos', 'ptBank'], ['Todas las luces', 'ptLanes'], ['Hoyo', 'ptHole']].map(([n, k]) => F.rng(n, 's.' + k, 0, 99, pt2)).join(''));
   }
