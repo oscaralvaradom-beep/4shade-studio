@@ -1,0 +1,2331 @@
+; SFCreator engine: pinball. The ball is a point that moves over a map already grown by its radius:
+; every pixel of the table says how deep it is inside something, which way is out and what it is made of.
+.include "defs.inc"
+.export save_ok
+
+.enum PG                ; words of the header, from G on
+  grav
+  vmax
+  ewall
+  erub
+  ksling
+  kbump
+  flpow
+  eflip
+  launch
+  balls
+  saver
+  tilt
+  extra
+  ptbump
+  ptsling
+  boost
+  arest
+  aup
+  aspeed
+  flen
+  radpt
+  ballox
+  balloy
+  flox
+  floy
+  ptgroup
+  ptjack
+  rtip
+  start
+  goal
+  friction
+.endenum
+
+NB = 3*2
+S_BALL = 0
+S_FLIPL = 1
+S_FLIPR = 2
+S_SPARK = 3
+
+.segment "BSS"
+b_on: .res NB           ; 0 no, 1 rolling, 2 waiting at the plunger, 3 in a hole
+b_x: .res NB
+b_xf: .res NB
+b_y: .res NB
+b_yf: .res NB
+b_vx: .res NB
+b_vy: .res NB
+b_t: .res NB
+b_h: .res NB            ; the hole it is in, or the last sensor it touched
+b_cool: .res NB
+b_sx: .res NB           ; to know if it is trapped
+b_sy: .res NB
+b_sn: .res NB
+b_id: .res NB
+b_lx: .res NB
+b_ly: .res NB
+b_fl: .res NB           ; it lies on a raised flipper
+tb_h: .res 2            ; copy of the table's record
+tb_sx: .res 2
+tb_sy: .res 2
+tb_nf: .res 2
+tb_pf: .res 2
+tb_np: .res 2
+tb_pp: .res 2
+tb_nm: .res 2
+tb_pm: .res 2
+tb_cm: .res 2
+tb_cb: .res 2
+tb_r: .res 10
+f_x: .res 16
+f_y: .res 16
+f_s: .res 16
+f_th: .res 4            ; angle of the left and right ones
+f_mv: .res 4            ; 1 going up, 0 still or going down
+f_up: .res 4            ; frames it has been up
+q_x: .res 64
+q_y: .res 64
+q_ty: .res 64
+q_gr: .res 64
+q_rw: .res 64
+q_pa: .res 64
+q_pt: .res 64
+q_sp: .res 64
+q_lit: .res 64
+q_an: .res 64
+m_x: .res 16
+m_y: .res 16
+m_d: .res 16
+m_t: .res 16
+scl: .res 2
+sch: .res 2
+hil: .res 2
+hih: .res 2
+mult: .res 2
+balls: .res 2
+saver: .res 2
+savef: .res 2
+tiltv: .res 2
+tilted: .res 2
+charge: .res 2
+table: .res 2
+cmy: .res 2             ; camera, may be -16
+rlo: .res 2
+hudd: .res 2
+msgt: .res 2
+nextt: .res 2
+exnext: .res 2
+bi: .res 2
+ang: .res 2
+dep: .res 2
+mat: .res 2
+el: .res 2
+kick: .res 2
+vsurf: .res 2
+dx: .res 2
+dy: .res 2
+al: .res 2
+pe: .res 2
+ua: .res 2
+sub: .res 2
+fi: .res 2
+rewd: .res 2
+drained: .res 2
+ltot: .res 2
+.export b_on,b_x,b_y,b_vx,b_vy,b_xf,b_yf,scl,sch,balls,f_th,cmy,b_sn,b_id,mult,table,b_h,q_lit
+
+.segment "CODE"
+; ---------- arithmetic on the position ----------
+addxv:                  ; A = 1/256 of pixel, signed
+  pha
+  xba
+  and #$FF00
+  clc
+  adc b_xf,x
+  sta b_xf,x
+  pla
+  php
+  xba
+  and #$00FF
+  bit #$0080
+  beq :+
+  ora #$FF00
+: plp
+  adc b_x,x
+  sta b_x,x
+  rts
+addyv:
+  pha
+  xba
+  and #$FF00
+  clc
+  adc b_yf,x
+  sta b_yf,x
+  pla
+  php
+  xba
+  and #$00FF
+  bit #$0080
+  beq :+
+  ora #$FF00
+: plp
+  adc b_y,x
+  sta b_y,x
+  rts
+.macro ASR
+  cmp #$8000
+  ror
+.endmacro
+
+; what there is at the centre of ball X: Z set = nothing. Leaves ang, dep, mat
+look:
+  lda b_x,x
+  bpl :+
+  lda #0
+: cmp #256
+  bcc :+
+  lda #255
+: sta t0
+  lda b_y,x
+  bpl :+
+  lda #0
+: cmp tb_h
+  bcc :+
+  lda #0
+  rts
+: sta t1
+  and #$FFF8
+  asl
+  asl
+  sta t2
+  lda t0
+  lsr
+  lsr
+  lsr
+  ora t2
+  asl
+  adc tb_cm
+  tay
+  lda lv+LV::datbk*2
+  sta p0+2
+  stz p0
+  lda [p0],y
+  bne :+
+  rts
+: dec
+  pha
+  xba
+  and #$00FF
+  clc
+  adc tb_cb
+  sta p0+2
+  pla
+  and #$00FF
+  xba
+  lsr                   ; *128
+  ora #$8000
+  sta t2
+  lda t1
+  and #7
+  asl
+  asl
+  asl
+  sta t1
+  lda t0
+  and #7
+  ora t1
+  asl
+  ora t2
+  tay
+  lda [p0],y
+  bne :+
+  rts
+: pha
+  and #$00FF
+  sta ang
+  pla
+  xba
+  pha
+  and #$000F
+  sta dep
+  pla
+  lsr
+  lsr
+  lsr
+  lsr
+  and #$000F
+  sta mat
+  rts
+
+; bounce of ball X on a surface that pushes towards ang.
+; el = elasticity (0-255), kick = extra speed, vsurf = speed of the surface. Carry set if it was coming in
+bounce:
+  lda ang
+  clc
+  adc #64
+  and #$00FF
+  tay
+  lda b_vx,x
+  jsr smul
+  sta t4
+  ldy ang
+  lda b_vy,x
+  jsr smul
+  clc
+  adc t4
+  sec
+  sbc vsurf
+  bmi @in
+  lda kick
+  bne @k0
+  clc
+  rts
+@k0: stz t4
+  bra @add
+@in:
+  eor #$FFFF
+  inc
+  sta t4
+  cmp #96               ; slow: it rolls instead of bouncing
+  bcc @add
+  ldy el
+  jsr mulu
+  lsr
+  clc
+  adc t4
+  sta t4
+@add:
+  lda t4
+  clc
+  adc kick
+  sta t4
+  lda ang
+  clc
+  adc #64
+  and #$00FF
+  tay
+  lda t4
+  jsr smul
+  clc
+  adc b_vx,x
+  sta b_vx,x
+  ldy ang
+  lda t4
+  jsr smul
+  clc
+  adc b_vy,x
+  sta b_vy,x
+  jsr clampv
+  sec
+  rts
+clampv:
+  lda b_vx,x
+  jsr @c
+  sta b_vx,x
+  lda b_vy,x
+  jsr @c
+  sta b_vy,x
+  rts
+@c: bmi @n
+  cmp cfg+G+PG::vmax*2
+  bcc @x
+  lda cfg+G+PG::vmax*2
+@x: rts
+@n: eor #$FFFF
+  inc
+  cmp cfg+G+PG::vmax*2
+  bcc :+
+  lda cfg+G+PG::vmax*2
+: eor #$FFFF
+  inc
+  rts
+push:                   ; out of the surface: A = 1/256 of pixel towards ang
+  pha
+  sta t4
+  lda ang
+  clc
+  adc #64
+  and #$00FF
+  tay
+  pla
+  jsr smul
+  jsr addxv
+  ldy ang
+  lda t4
+  jsr smul
+  jmp addyv
+
+; ---------- one small step of ball X: a quarter of a frame ----------
+step:
+  lda cfg+G+PG::grav*2
+  clc
+  adc b_vy,x
+  sta b_vy,x
+  lda b_vx,x
+  ASR
+  ASR
+  jsr addxv
+  lda b_vy,x
+  ASR
+  ASR
+  jsr addyv
+  jsr flippers
+  jsr look
+  bne :+
+  rts
+: lda mat
+  asl
+  tay
+  lda mtab,y
+  sta t9
+  stz kick
+  stz vsurf
+  lda cfg+G+PG::ewall*2
+  sta el
+  jmp (t9)
+mtab: .word m_none,m_wall,m_rub,m_sling,m_bump,m_dead,m_target,m_gate,m_up,m_left,m_right,m_down,m_bumpw,m_none,m_none,m_none
+m_none: rts
+m_dead: stz el
+m_wall:
+  jsr bounce
+m_push:
+  lda dep               ; the centre goes to the edge, half a pixel in
+  xba
+  sec
+  sbc #$0080
+  jmp push
+m_rub:
+  lda cfg+G+PG::erub*2
+  sta el
+  bra m_wall
+m_sling:
+  lda b_cool,x
+  bne m_wall
+  lda cfg+G+PG::ksling*2
+  sta kick
+  jsr bounce
+  lda #8
+  sta b_cool,x
+  lda cfg+G+PG::ptsling*2
+  jsr award
+  lda #10
+  jsr sfxx
+  bra m_push
+m_bumpw:                ; a bumper drawn as a wall
+  lda b_cool,x
+  bne m_wall
+  lda cfg+G+PG::kbump*2
+  sta kick
+  jsr bounce
+  bra bump2
+m_bump:
+  lda cfg+G+PG::kbump*2
+  sta kick
+  jsr bounce
+  lda b_cool,x
+  bne m_push
+  lda #1
+  jsr nearest           ; which one?
+  bcs bump2
+  lda #10
+  sta q_an,y
+  lda q_x,y
+  sta t0
+  lda q_pt,y
+  bra bump3
+bump2: lda cfg+G+PG::ptbump*2
+bump3:
+  jsr award
+  lda #6
+  sta b_cool,x
+  lda #2
+  sta flash
+  lda #9
+  jsr sfxx
+  jmp m_push
+m_target:
+  lda #2
+  jsr nearest
+  jcs m_wall
+  lda q_lit,y
+  jne m_none            ; it is down: the ball goes through
+  phy
+  jsr bounce
+  jsr m_push
+  ply
+  lda #1
+  sta q_lit,y
+  lda #16
+  sta q_an,y
+  lda q_pt,y
+  phy
+  jsr award
+  lda #11
+  jsr sfxx
+  ply
+  jmp group
+m_gate:                 ; only stops what comes against it
+  lda ang
+  clc
+  adc #64
+  and #$00FF
+  tay
+  lda b_vx,x
+  jsr smul
+  sta t4
+  ldy ang
+  lda b_vy,x
+  jsr smul
+  clc
+  adc t4
+  bmi :+
+  cmp #128
+  jcs m_none
+: jmp m_wall
+m_up: lda b_vy,x
+  sec
+  sbc cfg+G+PG::boost*2
+  sta b_vy,x
+  jmp clampv
+m_down: lda b_vy,x
+  clc
+  adc cfg+G+PG::boost*2
+  sta b_vy,x
+  jmp clampv
+m_left: lda b_vx,x
+  sec
+  sbc cfg+G+PG::boost*2
+  sta b_vx,x
+  jmp clampv
+m_right: lda b_vx,x
+  clc
+  adc cfg+G+PG::boost*2
+  sta b_vx,x
+  jmp clampv
+
+sfxx:                   ; keeps X
+  phx
+  jsr sfx
+  plx
+  rts
+
+nearest:                ; piece of type A nearest to ball X, in Y. Carry set: none
+  sta t0
+  lda #60
+  sta t1
+  lda #$FFFF
+  sta t2
+  ldy #0
+@l: cpy tb_np
+  bcs @e
+  lda q_ty,y
+  cmp t0
+  bne @n
+  lda b_x,x
+  sec
+  sbc q_x,y
+  bpl :+
+  eor #$FFFF
+  inc
+: sta t3
+  lda b_y,x
+  sec
+  sbc q_y,y
+  bpl :+
+  eor #$FFFF
+  inc
+: clc
+  adc t3
+  cmp t1
+  bcs @n
+  sta t1
+  sty t2
+@n: iny
+  iny
+  bra @l
+@e: ldy t2
+  bmi :+
+  clc
+  rts
+: sec
+  rts
+
+; ---------- flippers: a bar that turns, thinner at the end, with round ends ----------
+flippers:
+  ldy #0
+@l: cpy tb_nf
+  bcc :+
+  rts
+: lda b_x,x
+  sec
+  sbc f_x,y
+  sta dx
+  clc
+  adc #60
+  cmp #120
+  bcs @n
+  lda b_y,x
+  sec
+  sbc f_y,y
+  sta dy
+  clc
+  adc #60
+  cmp #120
+  bcs @n
+  phy
+  jsr one_flip
+  ply
+@n: iny
+  iny
+  bra @l
+one_flip:
+  lda f_s,y             ; 0 left, 2 right
+  sta fi
+  lda b_xf,x            ; distances in 1/16 of pixel
+  xba
+  and #$00FF
+  lsr
+  lsr
+  lsr
+  lsr
+  sta t0
+  lda dx
+  asl
+  asl
+  asl
+  asl
+  ora t0
+  sta dx
+  lda b_yf,x
+  xba
+  and #$00FF
+  lsr
+  lsr
+  lsr
+  lsr
+  sta t0
+  lda dy
+  asl
+  asl
+  asl
+  asl
+  ora t0
+  sta dy
+  ldy fi
+  lda f_th,y
+  cpy #0
+  beq :+
+  eor #$FFFF
+  sec
+  adc #128
+: and #$00FF
+  sta ua                ; the way it points
+  jsr along
+  sta al
+  lda fi
+  bne :+
+  lda ua
+  sec
+  sbc #64
+  bra :++
+: lda ua
+  clc
+  adc #64
+: and #$00FF
+  sta ang               ; up from it
+  jsr along
+  sta pe
+  stz vsurf
+  lda al
+  bmi @base
+  cmp cfg+G+PG::flen*2
+  bcs @tip
+  lsr                   ; along the bar
+  lsr
+  lsr
+  and #$FFFE
+  clc
+  adc cfg+G+PG::radpt*2
+  phx
+  tax
+  lda f:$810000,x
+  plx
+  sta t5
+  lda pe
+  bmi @under
+  cmp t5
+  bcc :+
+  rts
+: lda t5
+  sec
+  sbc pe
+  sta dep
+  ldy fi
+  lda f_mv,y
+  jeq @go
+  lda al                ; a moving bar throws the ball: faster near the end
+  ldy cfg+G+PG::flpow*2
+  jsr mulu
+  asl
+  asl
+  sta vsurf
+  jmp @go
+@under:
+  eor #$FFFF
+  inc
+  cmp t5
+  bcc :+
+@no: rts
+: eor #$FFFF
+  sec
+  adc t5
+  sta dep
+  lda ang
+  eor #$0080
+  sta ang
+  bra @go
+@base:                  ; round end at the axis
+  sta t0
+  phx
+  ldx cfg+G+PG::radpt*2
+  lda f:$810000,x
+  plx
+  sta t5
+  bra @cap
+@tip:
+  sec
+  sbc cfg+G+PG::flen*2
+  sta t0
+  lda cfg+G+PG::rtip*2
+  sta t5
+@cap:                   ; t0, pe from the centre of the round end; t5 radius
+  lda pe
+  sta t1
+  jsr dist
+  cmp t5
+  bcs @no
+  sta t6
+  lda t5
+  sec
+  sbc t6
+  sta dep
+  lda fi                ; to the angle of the table
+  beq :+
+  lda t1
+  bra :++
+: lda t1
+  eor #$FFFF
+  inc
+: sta t1
+  phx
+  jsr atan
+  plx
+  clc
+  adc ua
+  and #$00FF
+  sta ang
+  ldy fi
+  lda f_mv,y
+  beq @go
+  lda ang               ; the end throws too, when it hits from above
+  cmp #128
+  bcc @go
+  lda cfg+G+PG::flen*2
+  ldy cfg+G+PG::flpow*2
+  jsr mulu
+  asl
+  asl
+  sta vsurf
+@go:
+  lda f_up
+  ldy fi
+  beq :+
+  lda f_up+2
+: cmp #20
+  bcc :+
+  inc b_fl,x
+: stz kick
+  stz b_id,x
+  lda cfg+G+PG::eflip*2
+  sta el
+  jsr bounce
+  lda dep
+  asl
+  asl
+  asl
+  asl
+  jmp push
+along:                  ; dx,dy in the direction A
+  pha
+  clc
+  adc #64
+  and #$00FF
+  tay
+  lda dx
+  jsr smul
+  sta t4
+  ply
+  lda dy
+  jsr smul
+  clc
+  adc t4
+  rts
+dist:                   ; about the length of t0,t1
+  lda t0
+  bpl :+
+  eor #$FFFF
+  inc
+: sta t2
+  lda t1
+  bpl :+
+  eor #$FFFF
+  inc
+: sta t3
+  cmp t2
+  bcs :+
+  ldy t2                ; t3 = the big one
+  sta t2
+  sty t3
+: lda t2                ; max(big, 7/8 big + 1/2 small)
+  lsr
+  sta t2
+  lda t3
+  lsr
+  lsr
+  lsr
+  eor #$FFFF
+  sec
+  adc t3
+  clc
+  adc t2
+  cmp t3
+  bcs :+
+  lda t3
+: rts
+
+; ---------- points ----------
+award:                  ; A = tens of points, times the multiplier
+  phx
+  ldx mult
+@m: pha
+  clc
+  adc scl
+@c: cmp #10000
+  bcc :+
+  sbc #10000
+  inc sch
+  bra @c
+: sta scl
+  pla
+  dex
+  bne @m
+  plx
+  lda hudd
+  ora #1
+  sta hudd
+  rts
+
+; reward A: 1 multiplier, 2 extra ball, 3 multiball, 4 ball saver, 5 jackpot, 6 next table
+reward:
+  phx
+  phy
+  asl
+  tay
+  lda @t,y
+  sta t9
+  jmp (t9)
+@t: .word @x,@mu,@ex,@mb,@sv,@jk,@nt,@x
+@mu: lda mult
+  cmp #9
+  bcs :+
+  inc mult
+: lda #22
+  bra @say
+@ex: jsr extra
+  bra @x
+@mb: ldx #0             ; the other balls come out of the plunger one by one
+: lda b_on,x
+  bne :+
+  jsr place
+  lda cfg+G+PG::launch*2
+  jsr rnd_launch
+: inx
+  inx
+  cpx #NB
+  bne :--
+  lda saver
+  cmp #10
+  bcs :+
+  lda #10
+  sta saver
+: lda #20
+  bra @say
+@sv: lda #20
+  clc
+  adc cfg+G+PG::saver*2
+  sta saver
+  lda #17
+  bra @say
+@jk: lda cfg+G+PG::ptjack*2
+  jsr award
+  lda #21
+  bra @say
+@nt: lda table
+  inc
+  cmp cfg+CFG::nlev*2
+  bcc :+
+  lda #0
+: inc
+  sta nextt
+  lda #24
+@say: jsr message
+  lda #14
+  jsr sfxx
+  lda #15
+  sta flash
+@x: ply
+  plx
+  rts
+extra:
+  lda balls
+  cmp #9
+  bcs :+
+  inc balls
+: lda #3
+  sta hudd
+  lda #19
+  jsr message
+  lda #14
+  jmp sfxx
+rnd_launch:             ; full strength, a bit different each time
+  sta t0
+  phx
+  jsr rand
+  plx
+  and #$007F
+  eor #$FFFF
+  sec
+  adc t0
+  eor #$FFFF
+  inc
+  sta b_vy,x
+  lda #1
+  sta b_on,x
+  rts
+
+group:                  ; piece Y was lit: are all of its group?
+  phx
+  lda q_gr,y
+  sta t0
+  lda q_ty,y
+  sta t1
+  lda q_rw,y
+  sta rewd
+  ldx #0
+@a: cpx tb_np
+  bcs @all
+  lda q_gr,x
+  cmp t0
+  bne :+
+  lda q_ty,x
+  cmp t1
+  bne :+
+  lda q_lit,x
+  beq @no
+: inx
+  inx
+  bra @a
+@all:
+  ldx #0
+@b: cpx tb_np
+  bcs @done
+  lda q_gr,x
+  cmp t0
+  bne :+
+  lda q_ty,x
+  cmp t1
+  bne :+
+  stz q_lit,x
+  lda #40
+  sta q_an,x
+: inx
+  inx
+  bra @b
+@done:
+  plx
+  lda cfg+G+PG::ptgroup*2
+  jsr award
+  lda rewd
+  bne :+
+  lda #15
+  jmp sfxx
+: jmp reward
+@no: plx
+  rts
+
+; ---------- things the ball only touches: lanes, spinners, holes ----------
+sensors:                ; ball X
+  ldy #0
+@l: cpy tb_np
+  bcs @e
+  lda q_ty,y
+  cmp #3
+  bcc @n
+  lda b_x,x
+  sec
+  sbc q_x,y
+  clc
+  adc #9
+  cmp #19
+  bcs @far
+  lda b_y,x
+  sec
+  sbc q_y,y
+  clc
+  adc #9
+  cmp #19
+  bcs @far
+  tya                   ; still on the same one
+  inc
+  cmp b_h,x
+  beq @e
+  sta b_h,x
+  lda q_ty,y
+  cmp #4
+  beq @hole
+  cmp #5
+  beq @spin
+  lda q_lit,y           ; a lane
+  bne @e
+  lda #1
+  sta q_lit,y
+  lda q_pt,y
+  jsr award
+  lda #12
+  jsr sfxx
+  jmp group
+@spin:
+  lda #30
+  sta q_an,y
+  lda q_pt,y
+  jsr award
+  lda #13
+  jmp sfxx
+@far:
+  tya
+  inc
+  cmp b_h,x
+  bne @n
+  stz b_h,x
+@n: iny
+  iny
+  bra @l
+@e: rts
+@hole:
+  lda q_x,y
+  sta b_x,x
+  lda q_y,y
+  sta b_y,x
+  stz b_vx,x
+  stz b_vy,x
+  lda #3
+  sta b_on,x
+  lda #50
+  sta b_t,x
+  sta q_an,y
+  lda q_pt,y
+  jsr award
+  lda #14
+  jsr sfxx
+  lda q_rw,y
+  beq @e
+  jmp reward
+
+; ---------- moving targets ----------
+movers:
+  ldx #0
+@l: cpx tb_nm
+  bcc :+
+  rts
+: phx
+  txa
+  asl
+  asl
+  asl
+  clc
+  adc tb_pm
+  tay                   ; record of 16 bytes in the data of the table
+  lda lv+LV::datbk*2
+  sta p0+2
+  stz p0
+  iny
+  iny
+  iny
+  iny
+  lda [p0],y            ; how far it goes
+  sta t5
+  iny
+  iny
+  lda [p0],y
+  sta t6                ; speed, 1/256
+  iny
+  iny
+  iny
+  iny
+  lda [p0],y
+  sta t7                ; points
+  iny
+  iny
+  lda [p0],y
+  sta t8                ; 1 = up and down
+  lda m_t,x
+  beq :+
+  dec m_t,x
+  jmp @n
+: lda m_d,x             ; m_d: position, bit 15 = coming back
+  bmi @bk
+  clc
+  adc t6
+  sta m_d,x
+  xba
+  and #$007F
+  cmp t5
+  bcc @pos
+  lda m_d,x
+  ora #$8000
+  sta m_d,x
+  bra @pos
+@bk: sec
+  sbc t6
+  bmi :+
+  lda #0
+: sta m_d,x
+@pos:
+  tya
+  sec
+  sbc #12
+  tay
+  lda [p0],y
+  sta m_x,x
+  iny
+  iny
+  lda [p0],y
+  sta m_y,x
+  lda m_d,x
+  and #$7F00
+  xba
+  ldy t8
+  bne :+
+  adc m_x,x
+  sta m_x,x
+  bra @hit
+: clc
+  adc m_y,x
+  sta m_y,x
+@hit:
+  txy
+  ldx #0
+@b: lda b_on,x
+  cmp #1
+  bne @nb
+  lda b_x,x
+  sec
+  sbc m_x,y
+  sbc #8
+  sta t0
+  clc
+  adc #15
+  cmp #31
+  bcs @nb
+  lda b_y,x
+  sec
+  sbc m_y,y
+  sbc #8
+  sta t1
+  clc
+  adc #15
+  cmp #31
+  bcs @nb
+  phy
+  phx
+  jsr atan
+  plx
+  sta ang
+  stz vsurf
+  lda #200
+  sta kick
+  sta el
+  jsr bounce
+  ply
+  lda #150
+  sta m_t,y
+  lda t7
+  phy
+  jsr award
+  lda #11
+  jsr sfxx
+  ply
+  bra @n
+@nb: inx
+  inx
+  cpx #NB
+  bne @b
+@n: plx
+  inx
+  inx
+  jmp @l
+
+; ---------- texts and counters ----------
+message:                ; A = text, for two seconds
+  phx
+  phy
+  pha
+  ldx #64
+  jsr bar
+  ldx #64
+  ply
+  lda #$2470
+  sta t0
+  jsr txt_center
+  lda #110
+  sta msgt
+  ply
+  plx
+  rts
+bar:                    ; X = row: solid strip
+  ldy #32
+: lda #$2003
+  phy
+  jsr txt_put
+  ply
+  dey
+  bne :-
+  rts
+hud:
+  lda hudd
+  bne :+
+  rts
+: stz hudd
+  phx
+  lda #$2070
+  sta t0
+  ldx #2
+  lda #$2C0B            ; balls
+  jsr txt_put
+  ldx #4
+  lda balls
+  ldy #1
+  jsr txt_num
+  ldx #10
+  lda #$240C            ; x multiplier
+  jsr txt_put
+  ldx #12
+  lda mult
+  ldy #1
+  jsr txt_num
+  ldx #60
+  lda #0
+  ldy #1
+  jsr txt_num
+  ldx #58
+  lda scl
+  ldy #4
+  jsr txt_num
+  ldx #50
+  lda sch
+  ldy #4
+  jsr txt_num
+  plx
+  rts
+info:                   ; second row: record and table, or the strength of the plunger
+  ldx #64
+  jsr bar
+  lda #$2C70
+  sta t0
+  ldy #23
+  ldx #64+2
+  jsr txt_str
+  ldx #64+60
+  lda #0
+  ldy #1
+  jsr txt_num
+  ldx #64+58
+  lda hil
+  ldy #4
+  jsr txt_num
+  ldx #64+50
+  lda hih
+  ldy #4
+  jmp txt_num
+gauge:
+  ldx #64+2
+  ldy #0
+@l: tya
+  asl
+  cmp charge
+  lda #$2C0D
+  bcc :+
+  lda #$200E
+: jsr txt_put
+  iny
+  cpy #30
+  bne @l
+  lda #20
+  sta msgt
+  rts
+
+; ---------- balls ----------
+place:                  ; ball X to the plunger
+  lda tb_sx
+  sta b_x,x
+  lda tb_sy
+  sta b_y,x
+  stz b_xf,x
+  stz b_yf,x
+  stz b_vx,x
+  stz b_vy,x
+  stz b_h,x
+  stz b_sn,x
+  stz b_id,x
+  stz b_cool,x
+  stz b_fl,x
+  lda #2
+  sta b_on,x
+  rts
+new_ball:
+  ldx #0
+  jsr place
+  stz b_on+2
+  stz b_on+4
+  stz charge
+  stz tilted
+  stz tiltv
+  stz savef
+  lda cfg+G+PG::saver*2
+  sta saver
+  lda #16
+  jmp message
+
+; no table may trap the ball: when it does not leave a small area it gets a push,
+; and if that is not enough it goes back to the plunger without losing it
+watch:                  ; every 32 frames, ball X
+  lda b_on,x
+  cmp #1
+  beq :+
+  rts
+: lda b_fl,x            ; only a ball held on a raised flipper may wait
+  stz b_fl,x
+  cmp #8
+  bcs @free
+  inc b_id,x
+  lda b_id,x            ; 45 seconds without touching a flipper
+  cmp #85
+  bcs @back
+  lda b_x,x
+  sec
+  sbc b_sx,x
+  clc
+  adc #20
+  cmp #41
+  bcs @free
+  lda b_y,x
+  sec
+  sbc b_sy,x
+  clc
+  adc #20
+  cmp #41
+  bcs @free
+  inc b_sn,x
+  lda b_sn,x
+  cmp #10
+  bcs @back
+  cmp #3
+  bcc @x
+  phx
+  jsr rand
+  plx
+  and #$01FF
+  sec
+  sbc #$0100
+  sta b_vx,x
+  lda b_sn,x            ; harder every time
+  xba
+  lsr
+  eor #$FFFF
+  sec
+  sbc #$0100
+  sta b_vy,x
+@x: rts
+@free:
+  stz b_sn,x
+  lda b_x,x
+  sta b_sx,x
+  lda b_y,x
+  sta b_sy,x
+  rts
+@back:
+  jsr place
+  lda cfg+G+PG::launch*2         ; with other balls around it goes out by itself
+  sta t0
+  lda b_on
+  dec
+  sta t1
+  lda nballs
+  cmp #2
+  bcc :+
+  lda t0
+  jsr rnd_launch
+: lda #17
+  jsr message
+  lda #14
+  jmp sfxx
+.segment "BSS"
+nballs: .res 2
+.segment "CODE"
+
+; ---------- camera and table on screen ----------
+camera:
+  lda focus             ; follows the lowest ball in play
+  sec
+  sbc #120
+  sta t0
+  bpl :+
+  cmp #$FFF0
+  bcs :+
+  lda #$FFF0
+  sta t0
+: lda t0
+  bmi :+
+  lda tb_h
+  sec
+  sbc #224
+  bmi @one              ; a table of one screen does not move
+  cmp t0
+  bcs :+
+@one:
+  sta t0
+: lda t0
+  sec
+  sbc cmy
+  beq stream
+  bmi @up
+  cmp #5
+  bcc :+
+  lsr
+  lsr
+  inc
+  cmp #12
+  bcc :+
+  lda #12
+: clc
+  adc cmy
+  sta cmy
+  bra stream
+@up: eor #$FFFF
+  inc
+  cmp #5
+  bcc :+
+  lsr
+  lsr
+  inc
+  cmp #12
+  bcc :+
+  lda #12
+: eor #$FFFF
+  sec
+  adc cmy
+  sta cmy
+stream:                 ; keeps 32 rows of the table around the camera
+  lda cmy
+  dec
+  sta bg1y
+  lda #2
+  sta sub
+@l: lda cmy
+  bpl :+
+  lda #0
+: lsr
+  lsr
+  lsr
+  sta t0
+  cmp rlo
+  bcc @u
+  clc
+  adc #29
+  sec
+  sbc rlo
+  cmp #33
+  bcc @x
+  lda rlo               ; one more below
+  clc
+  adc #32
+  inc rlo
+  bra @go
+@u: dec rlo
+  lda rlo
+@go:
+  cmp pic_h
+  bcs :+
+  jsr pic_strip
+: dec sub
+  bne @l
+@x: rts
+.segment "BSS"
+focus: .res 2
+.segment "CODE"
+
+; ---------- drawing ----------
+draw:
+  jsr oam_begin
+  stz s_pr
+  ldx #0
+@b: lda b_on,x
+  beq :+
+  stz s_fr
+  stz s_fl
+  lda b_x,x
+  sec
+  sbc cfg+G+PG::ballox*2
+  sta t0
+  lda b_y,x
+  sec
+  sbc cfg+G+PG::balloy*2
+  sec
+  sbc cmy
+  sta t1
+  lda #S_BALL
+  jsr spr1
+: inx
+  inx
+  cpx #NB
+  bne @b
+  ldx #0
+@f: cpx tb_nf
+  bcs @pieces
+  lda f_x,x
+  sec
+  sbc cfg+G+PG::flox*2
+  sta t0
+  lda f_y,x
+  sec
+  sbc cfg+G+PG::floy*2
+  sec
+  sbc cmy
+  sta t1
+  ldy f_s,x
+  lda f_th,y
+  sec                   ; drawing: from resting (0) to up (4)
+  sbc cfg+G+PG::aup*2
+  asl
+  asl
+  sta $4204
+  A8
+  lda ltot
+  sta $4206
+  A16
+  stz s_fl
+  phx
+  plx
+  phx
+  plx
+  lda $4214
+  cmp #5
+  bcc :+
+  lda #4
+: eor #$FFFF
+  clc
+  adc #5
+  sta s_fr
+  lda f_s,x
+  lsr
+  clc
+  adc #S_FLIPL
+  jsr spr1
+  inx
+  inx
+  bra @f
+@pieces:
+  ldx #0
+@p: cpx tb_np
+  bcs @mov
+  lda q_y,x
+  sec
+  sbc cmy
+  sec
+  sbc #16
+  sta t1
+  clc
+  adc #32
+  cmp #256
+  bcs @pn
+  lda q_x,x
+  sec
+  sbc #16
+  sta t0
+  lda q_lit,x
+  sta s_fr
+  lda q_an,x
+  beq :+
+  dec q_an,x
+  lsr
+  lsr
+  and #1
+  sta s_fr
+  lda q_ty,x
+  cmp #1
+  bne :+
+  lda #1
+  sta s_fr
+: lda q_sp,x
+  jsr spr1
+@pn: inx
+  inx
+  bra @p
+@mov:
+  lda lv+LV::datbk*2     ; the strips of the picture use p0 too
+  sta p0+2
+  stz p0
+  ldx #0
+@m: cpx tb_nm
+  bcs @e
+  lda m_t,x
+  bne @mn
+  lda m_x,x
+  sta t0
+  lda m_y,x
+  sec
+  sbc cmy
+  sta t1
+  lda frame
+  lsr
+  lsr
+  lsr
+  and #1
+  sta s_fr
+  stz s_fl
+  lda m_d,x
+  bpl :+
+  inc s_fl
+: phx
+  txa
+  asl
+  asl
+  asl
+  clc
+  adc tb_pm
+  adc #8
+  tay
+  lda [p0],y
+  plx
+  jsr spr1
+@mn: inx
+  inx
+  bra @m
+@e: jmp oam_end
+spr1:                   ; sprite A at t0,t1. Keeps X
+  phx
+  asl
+  adc lv+LV::sprpt*2
+  tay
+  lda [spr],y
+  tay
+  lda t1
+  clc
+  adc #64
+  cmp #224+64
+  bcs :+
+  jsr emit_frame
+: plx
+  rts
+
+; ---------- start of a table ----------
+load_table:             ; A = table
+  sta table
+  jsr load_level
+  lda lv+LV::datbk*2
+  sta p0+2
+  stz p0
+  ldy lv+LV::datpt*2
+  ldx #0
+: lda [p0],y
+  sta tb_h,x
+  iny
+  iny
+  inx
+  inx
+  cpx #22
+  bne :-
+  ldy tb_pf             ; flippers
+  ldx #0
+@f: cpx tb_nf
+  bcs @fe
+  lda [p0],y
+  sta f_x,x
+  iny
+  iny
+  lda [p0],y
+  sta f_y,x
+  iny
+  iny
+  lda [p0],y
+  sta f_s,x
+  iny
+  iny
+  inx
+  inx
+  bra @f
+@fe:
+  ldy tb_pp             ; pieces
+  ldx #0
+@p: cpx tb_np
+  bcs @pe
+  lda [p0],y
+  sta q_ty,x
+  jsr @nx
+  sta q_x,x
+  jsr @nx
+  sta q_y,x
+  jsr @nx
+  sta q_gr,x
+  jsr @nx
+  sta q_rw,x
+  jsr @nx
+  sta q_pa,x
+  jsr @nx
+  sta q_pt,x
+  jsr @nx
+  sta q_sp,x
+  iny
+  iny
+  stz q_lit,x
+  stz q_an,x
+  inx
+  inx
+  bra @p
+@nx: iny
+  iny
+  lda [p0],y
+  rts
+@pe:
+  ldx #14
+: stz m_t,x
+  stz m_d,x
+  dex
+  dex
+  bpl :-
+  stz bg1x
+  stz bg2x
+  lda tb_h
+  sec
+  sbc #224
+  sta cmy
+  lda tb_sy             ; the camera starts where the ball does
+  sta focus
+  lda cmy
+  bpl :+
+  lda #0
+: lsr
+  lsr
+  lsr
+  sec
+  sbc #3
+  bpl :+
+  lda #0
+: sta rlo
+  sta t7
+  lda #32
+  sta t6
+@r: lda t7
+  cmp pic_h
+  bcs :+
+  jsr pic_strip
+: inc t7
+  dec t6
+  bne @r
+  lda cmy
+  dec
+  sta bg1y
+  lda cfg+G+PG::arest*2
+  sta f_th
+  sta f_th+2
+  sec
+  sbc cfg+G+PG::aup*2
+  sta ltot
+  stz f_mv
+  stz f_mv+2
+  stz nextt
+  ldx #0
+  jsr bar
+  jsr info
+  lda #1
+  sta hudd
+  jsr hud
+  lda lv+LV::music*2
+  jmp music
+
+; the angle of the flippers, in quarters of a frame
+turn:
+  ldx #0
+@l: stz f_mv,x
+  lda tilted
+  bne @dn
+  lda want,x
+  beq @dn
+  lda f_th,x
+  cmp cfg+G+PG::aup*2
+  beq @n
+  sec
+  sbc cfg+G+PG::aspeed*2
+  sec
+  sbc cfg+G+PG::aup*2
+  bpl :+
+  lda #0
+: clc
+  adc cfg+G+PG::aup*2
+  sta f_th,x
+  inc f_mv,x
+  bra @n
+@dn: lda f_th,x
+  cmp cfg+G+PG::arest*2
+  beq @n
+  clc
+  adc cfg+G+PG::aspeed*2
+  sec
+  sbc cfg+G+PG::arest*2
+  bmi :+
+  lda #0
+: clc
+  adc cfg+G+PG::arest*2
+  sta f_th,x
+@n: inx
+  inx
+  cpx #4
+  bne @l
+  rts
+.segment "BSS"
+want: .res 4
+.segment "CODE"
+
+; ---------- the game ----------
+game_init: rts
+game_name:              ; the record under the title
+  jsr hi_read
+  lda hil
+  ora hih
+  beq :+
+  lda #$2C00
+  sta t0
+  lda cfg+CFG::titlerow*2
+  clc
+  adc #4*64
+  pha
+  adc #16
+  tax
+  ldy #23
+  jsr txt_str
+  pla
+  clc
+  adc #48
+  tax
+  pha
+  lda #0
+  ldy #1
+  jsr txt_num
+  pla
+  dec
+  dec
+  tax
+  pha
+  lda hil
+  ldy #4
+  jsr txt_num
+  pla
+  sec
+  sbc #8
+  tax
+  lda hih
+  ldy #4
+  jsr txt_num
+: rts
+save_ok: lda #0         ; a pinball has no saved game, only its record
+  rts
+hi_read:
+  lda f:SRAM+256
+  cmp cfg+CFG::saveid*2
+  bne @no
+  lda f:SRAM+258
+  sta hil
+  lda f:SRAM+260
+  sta hih
+  eor hil
+  eor #$5AA5
+  cmp f:SRAM+262
+  beq @x
+@no: stz hil
+  stz hih
+@x: rts
+hi_check:
+  lda sch
+  cmp hih
+  bcc @x
+  bne @new
+  lda scl
+  cmp hil
+  bcc @x
+  beq @x
+@new:
+  lda scl
+  sta hil
+  sta f:SRAM+258
+  lda sch
+  sta hih
+  sta f:SRAM+260
+  eor hil
+  eor #$5AA5
+  sta f:SRAM+262
+  lda cfg+CFG::saveid*2
+  sta f:SRAM+256
+  sec
+  rts
+@x: clc
+  rts
+
+game_start:
+  AXY16
+  ldx #$1FFF
+  txs
+  jsr hi_read
+  stz scl
+  stz sch
+  lda #1
+  sta mult
+  lda cfg+G+PG::balls*2
+  sta balls
+  lda cfg+G+PG::extra*2
+  sta exnext
+  lda cfg+G+PG::start*2
+  ldy cfg+CFG::boot*2
+  beq :+
+  tya
+  dec
+: jsr load_table
+  jsr new_ball
+  jsr draw
+  jsr fade_in
+main:
+  jsr do_pause
+  jsr controls
+  jsr plunger
+  lda frame
+  and #63
+  bne :+
+  lda saver
+  beq :+
+  lda b_on
+  cmp #2
+  beq :+
+  dec saver
+: lda #4
+  sta sub4
+@s: jsr turn
+  ldx #0
+@b: lda b_on,x
+  cmp #1
+  bne @nb
+  jsr step
+  lda b_x,x             ; whatever happens, inside
+  bpl :+
+  stz b_x,x
+  stz b_vx,x
+: lda b_x,x
+  cmp #256
+  bcc :+
+  lda #255
+  sta b_x,x
+  stz b_vx,x
+: lda sub4
+  and #1
+  beq @nb
+  jsr sensors
+@nb: inx
+  inx
+  cpx #NB
+  bne @b
+  dec sub4
+  bne @s
+  jsr after
+  jsr movers
+  jsr camera
+  jsr draw
+  jsr hud
+  lda msgt
+  beq :+
+  dec msgt
+  bne :+
+  jsr info
+: jsr wait
+  lda nextt
+  beq :+
+  dec                   ; another table
+  pha
+  jsr fade_out
+  pla
+  jsr load_table
+  jsr new_ball
+  jsr draw
+  jsr fade_in
+: lda drained
+  bne lost
+  jmp main
+.segment "BSS"
+sub4: .res 2
+.segment "CODE"
+
+lost:                   ; the last ball went down
+  stz drained
+  lda tilted
+  bne @gone
+  lda saver
+  beq @gone
+  pha
+  jsr new_ball
+  lda #17
+  jsr message
+  lda #14
+  jsr sfx
+  pla
+  lsr
+  sta saver
+  jmp main
+@gone:
+  lda #3
+  jsr sfx
+  lda #1
+  sta mult
+  lda #70
+  sta t7x
+: jsr camera
+  jsr draw
+  jsr hud
+  jsr wait
+  dec t7x
+  bne :-
+  dec balls
+  beq @over
+  lda #1
+  sta hudd
+  jsr new_ball
+  jmp main
+@over:
+  jsr hi_check
+  bcc :+
+  lda #18+7
+  jsr message
+  lda #15
+  jsr sfx
+  lda #150
+  sta t7x
+@w: jsr draw
+  jsr wait
+  dec t7x
+  bne @w
+: jsr fade_out
+  jmp gameover
+.segment "BSS"
+t7x: .res 2
+.segment "CODE"
+
+controls:
+  stz want
+  stz want+2
+  lda pad               ; left: cross left, L, Y. Right: cross right, R, A
+  and #$4220
+  beq :+
+  inc want
+: lda pad
+  and #$0190
+  beq :+
+  inc want+2
+: lda mbt
+  and #1
+  beq :+
+  inc want
+: lda mbt
+  and #2
+  beq :+
+  inc want+2
+: lda tilted
+  bne @up
+  lda padn
+  and #$43B0
+  bne :+
+  lda mbt
+  and #$0300
+  beq @up
+: lda #8
+  jsr sfx
+@up:
+  ldx #0                ; how long they have been up
+@h: lda want,x
+  beq :+
+  inc f_up,x
+  bra :++
+: stz f_up,x
+: inx
+  inx
+  cpx #4
+  bne @h
+  ; push the machine
+  lda tiltv
+  beq :+
+  lda frame
+  and #3
+  bne :+
+  dec tiltv
+: lda padn
+  and #$0840
+  beq @x
+  lda tilted
+  bne @x
+  lda #3
+  sta shake
+  lda tiltv
+  clc
+  adc #40
+  sta tiltv
+  ldx #0
+: lda b_vy,x
+  sec
+  sbc #$00E0
+  sta b_vy,x
+  jsr rand
+  and #$01FF
+  sec
+  sbc #$0100
+  clc
+  adc b_vx,x
+  sta b_vx,x
+  inx
+  inx
+  cpx #NB
+  bne :-
+  lda cfg+G+PG::tilt*2
+  beq @x
+  cmp tiltv
+  bcs @x
+  inc tilted
+  lda #18
+  jsr message
+  lda #3
+  jsr sfx
+@x: rts
+
+plunger:                ; hold and let go
+  lda b_on
+  cmp #2
+  beq :+
+  rts
+: lda pad
+  and #$8400
+  bne @hold
+  lda mbt
+  and #3
+  cmp #3
+  beq @hold
+  lda charge
+  beq @x
+  asl
+  asl
+  tay
+  lda cfg+G+PG::launch*2
+  jsr mulu
+  lsr
+  eor #$FFFF
+  inc
+  sta b_vy
+  stz charge
+  lda #1
+  sta b_on
+  sta msgt
+  lda #6
+  jmp sfx
+@hold:
+  lda charge
+  cmp #63
+  bcs :+
+  inc charge
+: jsr gauge
+@x: rts
+
+after:                  ; once per frame: holes, balls that fall, trapped balls
+  stz nballs
+  stz focus
+  ldx #0
+@l: lda b_cool,x
+  beq :+
+  dec b_cool,x
+: lda b_on,x
+  bne :+
+  jmp @n
+: inc nballs
+  cmp #3
+  bne @roll
+  dec b_t,x
+  jne @cam2
+  lda #1                ; out of the hole
+  sta b_on,x
+  ldy b_h,x
+  dey
+  lda q_pa,y
+  pha
+  clc
+  adc #64
+  and #$00FF
+  tay
+  lda #$0380
+  jsr smul
+  sta b_vx,x
+  ply
+  lda #$0380
+  jsr smul
+  sta b_vy,x
+  lda #6
+  jsr sfxx
+  jmp @cam
+@roll:
+  cmp #1
+  jne @cam
+  lda b_y,x
+  bmi @cam
+  sbc #12               ; (one less: the carry does not matter)
+  bmi :+
+  cmp tb_h
+  bcc :+
+  stz b_on,x            ; it fell
+  dec nballs
+  jmp @n
+: lda frame
+  and #15
+  bne :+
+  lda cfg+G+PG::friction*2
+  beq :+
+  lda b_vx,x            ; the table brakes it a little
+  jsr @fr
+  sta b_vx,x
+  lda b_vy,x
+  jsr @fr
+  sta b_vy,x
+: ; back at the plunger?
+  lda b_x,x
+  sec
+  sbc tb_sx
+  clc
+  adc #6
+  cmp #13
+  bcs @cam
+  lda b_y,x
+  sec
+  sbc tb_sy
+  clc
+  adc #6
+  cmp #40
+  bcs @cam
+  lda b_vy,x
+  clc
+  adc #300              ; (at rest it still has what gravity adds)
+  cmp #600
+  bcs @cam
+  inc b_t,x
+  lda b_t,x
+  cmp #16
+  bcc @cam2
+  jsr place
+  lda nballs            ; other balls in play: shoots by itself
+  cmp #2
+  bcs :+
+  cpx #0
+  beq @cam
+: lda cfg+G+PG::launch*2
+  jsr rnd_launch
+@cam: stz b_t+0,x
+@cam2:
+  lda b_on,x
+  cmp #3
+  bne :+
+  lda b_t,x
+  bne :+
+  inc b_t,x
+: lda b_y,x
+  bmi @n
+  cmp focus
+  bcc @n
+  sta focus
+@n: inx
+  inx
+  cpx #NB
+  beq :+
+  jmp @l
+: lda nballs
+  bne :+
+  inc drained
+: lda b_on              ; the first ball must be the one that waits
+  bne @ok
+  lda b_on+2
+  ora b_on+4
+  beq @ok
+  ldx #0
+  ldy #2
+  lda b_on+2
+  bne :+
+  ldy #4
+: jsr swapb
+@ok:
+  lda frame
+  and #31
+  bne @x
+  ldx #0
+: jsr watch
+  inx
+  inx
+  cpx #NB
+  bne :-
+@x: lda cfg+G+PG::extra*2        ; extra ball by points (tens of thousands of tens)
+  beq :+
+  lda sch
+  cmp exnext
+  bcc :+
+  lda exnext
+  clc
+  adc cfg+G+PG::extra*2
+  sta exnext
+  jsr extra
+: rts
+@fr: sta t0
+  ldy cfg+G+PG::friction*2
+: ASR
+  dey
+  bne :-
+  eor #$FFFF
+  sec
+  adc t0
+  rts
+swapb:                  ; ball Y becomes ball 0
+  stx t0
+  lda #0
+  sta t1
+  ldx #0
+@l: lda b_on,y
+  sta b_on,x
+  tya
+  clc
+  adc #NB
+  tay
+  txa
+  clc
+  adc #NB
+  tax
+  cpx #(b_fl-b_on)+NB
+  bcc @l
+  tya
+  sec
+  sbc #(b_fl-b_on)+NB
+  tay
+  lda #0
+  sta b_on,y
+  rts
