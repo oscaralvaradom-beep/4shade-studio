@@ -19,8 +19,8 @@ function commit() { endFloat(); undoS.push(cloneDoc(S.p)); if (undoS.length > 80
 function undo() { endFloat(); if (!undoS.length) return toast('Nada que deshacer'); redoS.push(S.p); S.p = undoS.pop(); afterEdit(); }
 function redo() { if (!redoS.length) return toast('Nada que rehacer'); undoS.push(S.p); S.p = redoS.pop(); afterEdit(); }
 function afterEdit() { dirty(); S.selr = null; if (S.sel && !selObj()) S.sel = null; renderAll(); }
-function dirty() { edited = true; S.chk = null; clearTimeout(saveT); saveT = setTimeout(autosave, 900); }
-async function autosave() { if (!S.p) return; clearTimeout(saveT); if (!prevKept) { prevKept = true; const o = await KV.get('auto'); if (o) await KV.set('prev', o); } const ok = await KV.set('auto', C.pack(S.p)); if (ok) { LS.set('autoT', Date.now()); LS.set('autoN', S.p.title.text); } else if (!S.warned) { S.warned = true; toast('Este visor no guarda copias automáticas. Guarda tu proyecto en un archivo (Ctrl S).', 6000); } }
+let rev = 0; function dirty() { edited = true; rev++; S.chk = null; clearTimeout(saveT); saveT = setTimeout(autosave, 900); }
+async function autosave() { if (!S.p) return; clearTimeout(saveT); if (fl || stroke) { saveT = setTimeout(autosave, 900); return; } if (!prevKept) { prevKept = true; const o = await KV.get('auto'); if (o) await KV.set('prev', o); } const ok = await KV.set('auto', C.pack(S.p)); if (ok) { LS.set('autoT', Date.now()); LS.set('autoN', S.p.title.text); } else if (!S.warned) { S.warned = true; toast('Este visor no guarda copias automáticas. Guarda tu proyecto en un archivo (Ctrl S).', 6000); } }
 const recents = () => { try { return JSON.parse(LS.get('recent') || '[]'); } catch (e) { return []; } };
 async function keepRecent() { if (!S.p || !edited) return; const s = C.pack(S.p), id = S.p.id, R = recents().filter(r => r.id !== id); R.unshift({ id, n: S.p.title.text, g: S.p.genre, t: Date.now() }); while (R.length > 8) await KV.del('p.' + R.pop().id); if (await KV.set('p.' + id, s)) LS.set('recent', JSON.stringify(R)); }
 // ---------------- themes ----------------
