@@ -41,7 +41,7 @@ function paintMove(e) {
   if (x === stroke.x && y === stroke.y) return; paint(t, lineCells(stroke.x, stroke.y, x, y), stroke.v); stroke.x = x; stroke.y = y; draw();
 }
 function paintUp() { if (curTool() === 'msel') { selUp(); return; } if (shape) { const s = shape; shape = null; paint(begin(), shapePts(s), s.v); } painting = false; stroke = null; painted(); }
-let thumbT = 0; function painted() { strokeEnd(); dirty(); draw(); clearTimeout(thumbT); thumbT = setTimeout(refreshThumbs, 90); }
+let thumbT = 0; function painted() { strokeEnd(); dirty(); draw(); clearTimeout(thumbT); thumbT = setTimeout(() => { refreshThumbs(); if (S.ws === 'sprites' && slot().id === 'ball') renderProps(); }, 90); }
 function refreshThumbs() {
   if (S.ws === 'sprites') { const s = slot(); $$('#shelfbody .card[data-frame] canvas').forEach((c, i) => paintPx(c, s.frames[i], s.w, s.h, lookOf(s))); const o = $(`#outliner canvas[data-th="${s.id}"]`); if (o) thumbOl(o); }
   if (S.ws === 'tiles') { const c = $(`#tileset canvas[data-tile="${S.tile}"]`); if (c) { paintPx(c, TS().tiles[S.tile], 8, 8); } } if (S.ws === 'maps') { $$('#shelfbody canvas[data-bgth]').forEach(c => { const x = c.getContext('2d'); x.imageSmoothingEnabled = false; x.drawImage(bgCv(bgDoc(), +c.dataset.bgth), 0, 0, 128, docRows() * 4); }); if (S.layer === 'beh' && bgDoc().kind !== 'px') renderOutliner(); }

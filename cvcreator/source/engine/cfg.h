@@ -101,5 +101,10 @@ struct cfg {
   u8 ptHole;
   u8 pinFric;
   u8 pinBoost;
+  u8 ballX;
+  u8 ballY;
+  u8 ballE;
+  u8 ballPts[16];
 };
 #define CFG ((const struct cfg *)0x8040)
+#define CFG_BALLPTS #0x80ca

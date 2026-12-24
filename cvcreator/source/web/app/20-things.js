@@ -18,8 +18,9 @@ const wallBox = (w) => { const xs = w.p.filter((_, i) => !(i & 1)), ys = w.p.fil
 function boxOf(key) {
   const o = thing(key), [k] = keyParts(key); if (k === 'ftop' || k === 'fbot') return [0, R()[k] - 1, 256, 2]; if (!o) return [0, 0, 0, 0];
   if (k === 'obj') return [o.x * 8, o.y * 8, 16, 16]; if (k === 'ent') return entBox(o); if (k === 'wall') return wallBox(o); if (k === 'spot') return [o.x * 8, o.y * 8, o.w * 8, o.h * 8];
-  if (k === 'ball') return [o.x - 4, o.y - 4, 8, 8]; if (isAdv()) return [o.x - 8, o.y - 32, 16, 32]; return [o.x, o.y, 16, 16];
+  if (k === 'ball') { const r = ballInfo().r; return [o.x - r, o.y - r, r * 2, r * 2]; } if (isAdv()) return [o.x - 8, o.y - 32, 16, 32]; return [o.x, o.y, 16, 16];
 }
+let ballC = null; const ballInfo = () => ballC && ballC.v === gfxV && ballC.p === S.p ? ballC.i : (ballC = { v: gfxV, p: S.p, i: C.ballInfo(S.p) }).i;
 const ballHere = () => isPin() && (S.p.settings.ballStart.room | 0) === S.room;
 const allKeys = () => { const r = R(), L = []; (r.walls || []).forEach((_, i) => L.push('wall:' + i)); (r.spots || []).forEach((_, i) => L.push('spot:' + i)); (r.objs || []).forEach((_, i) => L.push('obj:' + i)); (r.ents || []).forEach((_, i) => L.push('ent:' + i)); if (isPin()) { if (ballHere()) L.push('ball'); } else L.push('start'); return L; };
 function wallHit(w, x, y) { // near its drawing
@@ -46,7 +47,7 @@ function moveThing(key, x, y, free) { // x,y = new top-left corner of its box
   nx = clampN(nx, 0, 256 - w); ny = clampN(ny, 0, H - h);
   if (k === 'obj' || k === 'spot') { const ox = o.x, oy = o.y; o.x = nx >> 3; o.y = ny >> 3; if (k === 'spot') { const dx = (o.x - ox), dy = (o.y - oy); if (o.look === 1) { o.ax = clampN((o.ax | 0) + dx, 0, 30); o.ay = clampN((o.ay | 0) + dy, 0, 14); } if (o.look === 2) { o.cx = clampN((o.cx | 0) + dx * 8, 8, 247); o.cy = clampN((o.cy | 0) + dy * 8, 32, 128); } if (o.wx) o.wx = clampN(o.wx + dx * 8, 4, 252); } return; }
   if (k === 'ent') { const e = o; e.x += nx - b[0]; e.y += ny - b[1]; return; }
-  if (k === 'ball') { o.x = nx + 4; o.y = ny + 4; return; } if (isAdv()) { o.x = nx + 8; o.y = ny + 32; return; } o.x = Math.min(240, nx); o.y = ny;
+  if (k === 'ball') { const r = ballInfo().r; o.x = nx + r; o.y = ny + r; return; } if (isAdv()) { o.x = nx + 8; o.y = ny + 32; return; } o.x = Math.min(240, nx); o.y = ny;
 }
 // small squares that change the shape of the selected thing
 function handles(key = S.sel) {
