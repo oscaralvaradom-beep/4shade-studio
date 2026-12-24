@@ -97,13 +97,14 @@ __asm
 	ret
 __endasm;
 }
-static const i8 oxy[16] = { 0, -4, 3, -3, 4, 0, 3, 3, 0, 4, -3, 3, -4, 0, -3, -3 };
+/* the ball is as big as its drawing: the exporter writes eight points around it (ballPts) and how much bigger than 4 pixels its radius is (ballE) */
+#define BE ((i8)CFG->ballE)
 /* which of the eight points around the ball are inside something */
 u8 touch1(void) __naked {
 __asm
 	xor	a
 	ld	(_lasthit), a
-	ld	hl, #_oxy
+	ld	hl, CFG_BALLPTS
 	ld	b, #8
 1$:	push	bc
 	ld	a, (_bx)
@@ -185,11 +186,11 @@ static void pieces(void) {
   const obj_t *o; u8 i; i8 dx, dy; u8 x, y;
   for (i = 0, o = O; i != R->nobj; i++, o++) {
     x = (o->cx << 3) + 8; y = (o->cy << 3) + 8;
-    if ((u8)(bx - x + 13) > 26 || (u8)(by - y + 13) > 26) { if (o->type == O_HOLE && holdo == i) holdo = 255; if (o->type == O_SPIN && holdo == (i | 128)) holdo = 255; continue; }
+    if ((u8)(bx - x + 15) > 30 || (u8)(by - y + 15) > 30) { if (o->type == O_HOLE && holdo == i) holdo = 255; if (o->type == O_SPIN && holdo == (i | 128)) holdo = 255; continue; }
     dx = bx - x; dy = by - y;
     switch (o->type) {
-      case O_BUMPER: { u8 ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy, d; if (ax + ay > 16) break; d = dir16(dx, dy); bounce(d, 4, CFG->pinBump); X += (i16)nxt[d] << 2; Y += (i16)nyt[d] << 2; getxy(); if (!cool) { award(CFG->ptBump); cool = 5; sfx(S_BUMP); drawobj(o, 1); flasho = i; flasht = 8; } return; }
-      case O_TARGET: if (islit(o->id)) break; { u8 ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy; if (ax > 11 || ay > 11) break; bounce(ax > ay ? (dx < 0 ? 12 : 4) : (dy < 0 ? 0 : 8), 5, 0); lit[o->id >> 3] |= bitm[o->id & 7]; drawobj(o, 1); award(CFG->ptTarget); sfx(S_TARGET); group(o); return; }
+      case O_BUMPER: { u8 ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy, d; if (ax + ay > 16 + BE) break; d = dir16(dx, dy); bounce(d, 4, CFG->pinBump); X += (i16)nxt[d] << 2; Y += (i16)nyt[d] << 2; getxy(); if (!cool) { award(CFG->ptBump); cool = 5; sfx(S_BUMP); drawobj(o, 1); flasho = i; flasht = 8; } return; }
+      case O_TARGET: if (islit(o->id)) break; { u8 ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy; if (ax > 11 + BE || ay > 11 + BE) break; bounce(ax > ay ? (dx < 0 ? 12 : 4) : (dy < 0 ? 0 : 8), 5, 0); lit[o->id >> 3] |= bitm[o->id & 7]; drawobj(o, 1); award(CFG->ptTarget); sfx(S_TARGET); group(o); return; }
       case O_LANE: if (islit(o->id) || (u8)(dx + 7) > 14 || (u8)(dy + 7) > 14) break; lit[o->id >> 3] |= bitm[o->id & 7]; drawobj(o, 1); award(CFG->ptLane); sfx(S_ITEM); group(o); return;
       case O_SPIN: if (holdo == (i | 128) || (u8)(dy + 6) > 12) break; holdo = i | 128; award(CFG->ptSpin); sfx(S_TARGET); drawobj(o, 1); flasho = i; flasht = 10; break;
       case O_HOLE: if (holdo == i || (u8)(dx + 5) > 10 || (u8)(dy + 5) > 10) break; holdo = i; state = S_HOLD; holdt = 60; X = (i16)x << 6; Y = (i16)y << 6; getxy(); award100(CFG->ptHole); sfx(S_POWER); drawobj(o, 1); return;
@@ -202,14 +203,14 @@ static void flippers(void) {
     along = f->right ? f->x - bx : bx - f->x; if (along > 30) { if ((u8)(along + 4) < 4) along = 0; else continue; }
     a = f->right ? fr : fl; mv = f->right ? frm : flm;
     s = slope[a]; d = (i16)by - f->y - (((i16)along * s) >> 5);
-    if (d < -7 || d > (mv ? 12 : 5)) continue;
+    if (d < -7 - BE || d > (mv ? 12 : 5)) continue;
     /* on top of the paddle */
     { i8 nx = f->right ? -(i8)s : s; i16 vn = ((vx >> 1) * nx - (vy >> 1) * 30) >> 4;
       if (vn < 0) { vn = -vn; vn += vn >> 2; vx += ((vn >> 1) * nx) >> 4; vy -= ((vn >> 1) * 30) >> 4; }
       if (mv == 1) { u16 k = (u16)CFG->pinFlip * (u8)(10 + along) >> 2; vx += ((i16)k * nx) >> 5; vy -= k; vx = clampv(vx); vy = clampv(vy); }
       else if (vy > -24 && vy < 40) vx += f->right ? -(s >> 2) : (s >> 2);
     }
-    Y = ((i16)f->y + (((i16)along * s) >> 5) - 7) << 6; getxy();
+    Y = ((i16)f->y + (((i16)along * s)   >> 5) - 7 - BE) << 6; getxy();
   }
 }
 static void movers(void) {
@@ -218,14 +219,14 @@ static void movers(void) {
     if (mvt[i]) { mvt[i]--; continue; }
     x = mvx[i]; if ((anim & 1) || m->spd > 1) x += mvd[i] ? -1 : 1; if (m->spd > 2) x += mvd[i] ? -1 : 1;
     if (x >= m->x1) mvd[i] = 1; else if (x <= m->x) mvd[i] = 0; mvx[i] = x;
-    if (state == S_PLAY && (u8)(bx - x + 3) < 22 && (u8)(by - m->y + 3) < 22) { bounce(dir16(bx - x - 8, by - m->y - 8), 5, 30); award(((const ety_t *)CFG->etypes + R->slot[m->slot])->pts); sfx(S_DIE); mvt[i] = 180; }
+    if (state == S_PLAY && (u8)(bx - x + 3 + BE) < 22 + BE + BE && (u8)(by - m->y + 3 + BE) < 22 + BE + BE) { bounce(dir16(bx - x - 8, by - m->y - 8), 5, 30); award(((const ety_t *)CFG->etypes + R->slot[m->slot])->pts); sfx(S_DIE); mvt[i] = 180; }
   }
 }
 static void spr(u8 x, u8 y, u8 pat, u8 col) { u8 *p; if (nspr >= 128 || !col) return; p = sat + nspr; *p++ = y - 1; *p++ = x; *p++ = pat << 2; *p = col; nspr += 4; }
 static void drawall(void) {
   u8 i, a, p; const flip_t *f; const mov_t *m; const ety_t *e;
   nspr = 0;
-  if (Y > -200) spr(bx - 4, by - 4, 0, CFG->mc[0]);
+  if (Y > -200) spr(bx - CFG->ballX, by - CFG->ballY, 0, CFG->mc[0]);
   for (i = 0; i != R->nflip; i++) { /* only four sprites fit on a line: the paddles take turns when the ball is down there */
     f = F + (anim & 1 ? R->nflip - 1 - i : i); a = f->right ? fr : fl; p = a < 2 ? 0 : a == 2 ? 1 : 2; p = 1 + p * 2 + (f->right ? 6 : 0);
     if (f->right) { spr(f->x - 28, f->y - 8, p + 1, CFG->mc[1]); spr(f->x - 12, f->y - 8, p, CFG->mc[1]); }

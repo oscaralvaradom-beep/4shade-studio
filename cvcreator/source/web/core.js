@@ -207,6 +207,17 @@ C.flat = (p, r) => {
   const v = Object.assign({}, r, { kind: 'px', frames, beh, walls: null }); flatC.set(r, { key, v }); return v;
 };
 C.flatten = (p) => p.genre === 3 && p.rooms.some(r => r.walls && r.walls.length) ? Object.assign({}, p, { rooms: p.rooms.map(r => C.flat(p, r)) }) : p;
+// ---------- pinball: the ball is where and as big as it is drawn ----------
+// cx, cy: centre of the drawing; r: radius it collides with; want: radius of the drawing. A ball wider than its launch lane collides as wide as the lane.
+C.ballInfo = (p) => {
+  const f = p.sprites.ball.frames[0]; let x0 = 16, x1 = -1, y0 = 16, y1 = -1; f.forEach((v, i) => { if (!v) return; const x = i & 15, y = i >> 4; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); });
+  if (x1 < 0) return { cx: 4, cy: 4, r: 4, want: 4, lane: 99, empty: true };
+  const want = Math.max(x1 - x0 + 1, y1 - y0 + 1) / 2, cx = Math.round((x0 + x1 + 1) / 2), cy = Math.round((y0 + y1 + 1) / 2); let r = Math.max(2, Math.min(6, Math.round(want))), lane = 99;
+  if (r > 4) { const b = p.settings.ballStart, q = p.rooms[Math.min(p.rooms.length - 1, b.room | 0)], m = C.flat(p, q), px = C.pixels(p, m, 0), hol = p.settings.pHollow | 0, beh = (i) => m.kind === 'px' ? m.beh[i] | 0 : p.tilesets[m.ts | 0].beh[m.frames[0][i]] | 0, solid = (x, y) => { const c = px[y * 256 + x]; return beh((y >> 3) * 32 + (x >> 3)) >= 5 && c && c !== hol; };
+    for (let y = Math.max(0, b.y - 48); y <= Math.min(175, b.y); y++) for (let d = 0; d <= 6; d++) if (b.x - d < 0 || b.x + d > 255 || solid(b.x - d, y) || solid(b.x + d, y)) { lane = Math.min(lane, d - 1); break; }
+    r = Math.max(4, Math.min(r, lane)); }
+  return { cx, cy, r, want, lane };
+};
 // ---------- review of a project: things that would break the game or surprise the player ----------
 C.check = (p) => {
   p = C.flatten(p);
@@ -351,7 +362,7 @@ C.build = (TPL, p, opt = {}) => {
   const c1 = (id) => S(id).cols[0], c2 = (id) => S(id).cols[1];
   if (g < 2) { cfg('plGfx', blob(bytes('player'))); cfg('plC1', c1('player')); cfg('plC2', c2('player')); cfg('misc', blob([...one('shot'), ...one('eshot'), ...one('mover'), ...bytes('heavy'), ...bytes('light'), ...one('blast')])); cfg('mc', [c1('shot'), c1('eshot'), c1('heavy'), c2('heavy'), c1('light'), c2('light'), c1('blast'), c1('mover')]); }
   else if (g === 2) { cfg('plGfx', blob(bytes('hero'))); cfg('plC1', c1('hero')); cfg('plC2', c2('hero')); cfg('misc', blob(bytes('cursor'))); cfg('mc', [c1('cursor'), c2('cursor')]); const its = p.items.slice(0, 40).flatMap(i => C.quad(onto(i.art, st.pan[1] || 1))); const [P, K] = gfxOf(its); cfg('itemGfx', blob([...C.lz(P), ...C.lz(K)])); }
-  else { cfg('plGfx', blob(one('flipper'))); cfg('misc', blob([...one('ball'), ...one('flipper')])); cfg('mc', [c1('ball'), c1('flipper')]); }
+  else { cfg('plGfx', blob(one('flipper'))); cfg('misc', blob([...one('ball'), ...one('flipper')])); cfg('mc', [c1('ball'), c1('flipper')]); const B = C.ballInfo(p), k = B.r, d = Math.round(k * .7071); cfg('ballX', B.cx); cfg('ballY', B.cy); cfg('ballE', k - 4); cfg('ballPts', [0, -k, d, -d, k, 0, d, d, 0, k, -d, d, -k, 0, -d, -d]); }
   const col = (a) => ((a[0] & 15) << 4) | (a[1] & 15), song = (i) => i === undefined || i < 0 || !mus.songs[i] ? 255 : i, A = p.music.assign;
   const V = { genre: g, boot: opt.boot | 0, bootArg: opt.arg | 0, nRooms: rooms.length, txtCol: col(st.txt), hudCol: col(st.hud), backdrop: back, splashT: st.splashT, splashFx: st.splashFx, titleRow: st.titleRow, startRow: st.startRow, startFix: st.startFix, recRow: g === 2 ? 24 : st.recRow, scoreRow: st.scoreRow, trans: st.trans, transSpd: st.transSpd, musTitle: song(A.title), musOver: song(A.gameover), musWin: song(A.win), musBoss: song(A.boss), sound: st.sound,
     pSpeed: st.speed, pAccel: st.accel, pJump: st.jump, pJumpHi: st.jumpHi, pGrav: st.grav, pFall: st.fall, glide: st.glide, fuel: st.fuel, lives: st.lives, energy: st.energy, invT: st.inv, abil: st.abil.reduce((a, v, i) => a | (v ? 1 << i : 0), 0), shotV: st.shotV, shotT: st.shotT, shotMax: st.shotMax, hazard: st.hazard, hbL: st.boxL, hbR: st.boxR, hbY: st.boxT, hudTop: st.hudTop, hudBig: st.hudBig, hudShow: st.hudShow, start: Math.min(rooms.length - 1, st.startRoom | 0), contN: st.cont, ebV: st.ebV, pushV: st.push, throwV: st.throwV,

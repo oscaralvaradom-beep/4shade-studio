@@ -18,9 +18,11 @@ const F = [
   // pinball
   ['pinGrav', 1], ['pinMax', 1], ['pinBounce', 1], ['pinFlip', 1], ['pinFlipT', 1], ['pinBump', 1], ['pinSling', 1], ['pinLaunch', 1], ['pinBalls', 1], ['pinSave', 1], ['pinTilt', 1], ['pinExtra', 1],
   ['ptBump', 1], ['ptSling', 1], ['ptTarget', 1], ['ptBank', 1], ['ptLane', 1], ['ptLanes', 1], ['ptSpin', 1], ['ptHole', 1], ['pinFric', 1], ['pinBoost', 1],
+  ['ballX', 1], ['ballY', 1], ['ballE', 1], ['ballPts', 16],
 ];
 const off = {}; let o = 0; F.forEach(([n, s]) => { off[n] = [o, s]; o += s; });
 const D = { CFG_AT, FIELDS: F, off, size: o };
-D.header = () => '/* generated from web/cfgdef.js */\ntypedef struct { u8 bank; const u8 *p; } far_t;\nstruct cfg {\n' + F.map(([n, s]) => `  ${s === 1 ? 'u8 ' + n : s === 2 ? 'u16 ' + n : s === 3 ? 'far_t ' + n : `u8 ${n}[${s}]`};`).join('\n') + '\n};\n#define CFG ((const struct cfg *)0x' + CFG_AT.toString(16) + ')\n';
+D.header = () => '/* generated from web/cfgdef.js */\ntypedef struct { u8 bank; const u8 *p; } far_t;\nstruct cfg {\n' + F.map(([n, s]) => `  ${s === 1 ? 'u8 ' + n : s === 2 ? 'u16 ' + n : s === 3 ? 'far_t ' + n : `u8 ${n}[${s}]`};`).join('\n') + '\n};\n#define CFG ((const struct cfg *)0x' + CFG_AT.toString(16) + ')\n#define CFG_BALLPTS #0x' + (CFG_AT + off.ballPts[0]).toString(16) + '\n';
+if (o > 0xC0) throw new Error('configuration block is full: ' + o);
 root.CVCfg = D; if (typeof module !== 'undefined') module.exports = D;
 })(typeof window !== 'undefined' ? window : globalThis);
