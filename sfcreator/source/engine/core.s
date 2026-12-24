@@ -1327,6 +1327,7 @@ load_level:
 
 whole_pic:             ; A = picture of one screen, with nothing else
   pha
+  stz inj
   jsr screen_off
   jsr obj_reset
   jsr txt_clear
@@ -1348,6 +1349,9 @@ whole_pic:             ; A = picture of one screen, with nothing else
 cont: .res 2
 sel: .res 2
 curtxt: .res 2
+inj: .res 2             ; a touch from outside (the editor): 1 use, 2 look
+injy: .res 2            ; its height
+.export inj,injy
 .segment "CODE"
 .import save_ok
 title:
@@ -1359,6 +1363,7 @@ title:
   stz sel
   jsr save_ok
   sta cont
+  sta sel
   jsr game_name        ; what each kind of game writes on the title
   lda cfg+CFG::mustitle*2
   jsr music
@@ -1415,6 +1420,22 @@ title:
   jsr sfx
 @key:
   jsr wait
+  lda cont              ; touched one of the two lines?
+  beq :+
+  lda inj
+  beq :+
+  lda injy
+  asl
+  asl
+  asl
+  sec
+  sbc #96
+  cmp cfg+CFG::titlerow*2
+  lda #1
+  bcc @t1
+  lda #0
+@t1: sta sel
+:
   jsr pressed
   jeq @l
   lda #0
@@ -1424,6 +1445,11 @@ title:
   jmp game_start       ; A = 1: goes on with the saved game
 
 pressed:               ; any button?
+  lda inj
+  beq :+
+  stz inj
+  rts
+:
   lda padn
   and #$90C0
   bne :+

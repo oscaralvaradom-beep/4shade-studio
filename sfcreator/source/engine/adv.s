@@ -2,6 +2,7 @@
 ; the way by itself, things that are carried, and small programs (rules) that say what happens.
 .include "defs.inc"
 .export save_ok
+.import inj
 
 .enum AG                ; words of the header, from G on
   room0
@@ -93,7 +94,6 @@ cury: .res 2
 curxf: .res 2
 curv: .res 2
 click: .res 2           ; 1 use, 2 look
-inj: .res 2             ; written from outside (touch): the same
 hot: .res 2             ; what is under the cursor: 0 nothing, 1 + place, $80 + thing
 hotl: .res 2
 held: .res 2            ; thing in the hand + 1
@@ -134,7 +134,7 @@ sayc: .res 2
 nar: .res 2
 tcx: .res 2
 tcy: .res 2
-.export pend,nxr,click,pn,room,hx,hy,curx,cury,inj,hot,held,flags,inv,ninv,busy,wn,hid,talk,asks,askn
+.export pend,nxr,click,pn,room,hx,hy,curx,cury,hot,held,flags,inv,ninv,busy,wn,hid,talk,asks,askn
 
 .segment "CODE"
 bitw: .word 1,2,4,8,16,32,64,128,256,512,1024,2048,4096,8192,16384,32768
@@ -376,10 +376,10 @@ walk_to:
   sta f:QUE
   sta bst
   sta t9
-  sep #$20
+  A8
   lda #16
   sta f:PAR,x
-  rep #$20
+  A16
   jsr cdist
   sta bsd
   stz qh

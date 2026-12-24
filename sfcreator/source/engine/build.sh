@@ -7,3 +7,4 @@ for g in ${GAMES:-pin adv}; do
   ld65 -C lorom.cfg -o $g.bin -m "$O/$g.map" -Ln "$O/$g.lbl" "$O/core.o" "$O/$g.o" "$O/tables.o"
   grep -E '^(CODE|BSS) ' "$O/$g.map" | awk -v g=$g '{print g, $1, "0x" $4, "bytes"}'
 done
+python3 syms.py

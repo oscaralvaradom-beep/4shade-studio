@@ -19,7 +19,7 @@ C.packImg = (im) => {
   return { w: im.w, h: im.h, c: pal.map(v => v.toString(36)).join(' '), d: b64e(Uint8Array.from(o)) };
 };
 C.unpackImg = (s) => {
-  if (s.px) return s; const w = s.w | 0, h = s.h | 0; if (!(w > 0 && h > 0 && w <= 1024 && h <= 1024)) throw new Error('imagen dañada'); const pal = s.c.split(' ').map(v => parseInt(v, 36)), u = b64d(s.d), wide = pal.length > 256, px = new Uint16Array(w * h); let i = 0, o = 0; const lit = () => { let v = u[i++]; if (wide) v |= u[i++] << 8; return pal[v] || 0; };
+  if (s.px) return s; const w = s.w | 0, h = s.h | 0; const total = s.big || w * h; if (!(w > 0 && h > 0 && w <= 1024 && h <= 1024)) throw new Error('imagen dañada'); const pal = s.c.split(' ').map(v => parseInt(v, 36)), u = b64d(s.d), wide = pal.length > 256, px = new Uint16Array(total); let i = 0, o = 0; const lit = () => { let v = u[i++]; if (wide) v |= u[i++] << 8; return pal[v] || 0; };
   while (i < u.length && o < px.length) { const n = u[i++]; if (n > 127) { const c = lit(); for (let k = 0; k < n - 127 && o < px.length; k++) px[o++] = c; } else for (let k = 0; k < n && o < px.length; k++) px[o++] = lit(); } return { w, h, px };
 };
 // from rows of characters and a table of colours
@@ -156,7 +156,7 @@ C.pinSprites = (p, t) => { const fi = C.flipInfo(p), S = 96, st = p.settings, f 
 C.build_pin = (p, R, X) => {
   const st = p.settings, bi = C.ballInfo(p), fi = C.flipInfo(p), rad = []; for (let i = 0; i <= 41; i++) rad.push(Math.round((bi.r + fi.r0 + (fi.r1 - fi.r0) * Math.min(1, i / fi.len)) * 16));
   p.tables.forEach((t, ti) => {
-    const pic = X.addPic(t.bg, 0, t.sky), S = C.pinSprites(p, t), sh = C.shape(t, bi.r), H = t.bg.h, cells = [], seen = new Map(), cmap = [];
+    const pic = X.addPic(C.flatTable(t), 0, t.sky), S = C.pinSprites(p, t), sh = C.shape(t, bi.r), H = t.bg.h, cells = [], seen = new Map(), cmap = [];
     for (let y = 0; y < H >> 3; y++) for (let x = 0; x < 32; x++) { const c = new Uint8Array(128); let any = 0; for (let v = 0; v < 8; v++) for (let u = 0; u < 8; u++) { const o = (y * 8 + v) * 256 + x * 8 + u, h = sh.mat[o] << 4 | sh.dep[o]; if (h) { any = 1; c[(v * 8 + u) * 2] = sh.ang[o]; c[(v * 8 + u) * 2 + 1] = h; } } if (!any) { cmap.push(0); continue; } const k = String.fromCharCode.apply(null, c); let n = seen.get(k); if (n === undefined) { seen.set(k, n = cells.length); cells.push(c); } cmap.push(n + 1); }
     const cb = new Uint8Array(cells.length * 128); cells.forEach((c, i) => cb.set(c, i * 128)); const cp = R.long(cb.length ? cb : new Uint8Array(128)), fl = t.flips.slice(0, 8), ps = t.pieces.slice(0, 32), mv = (t.movers || []).slice(0, 8), dir = (a) => Math.round((a || 0) * 256 / 360) & 255;
     const D = [], HD = 22, at = HD, fb = fl.flatMap(f => [Math.round(f.x), Math.round(f.y), f.r ? 2 : 0]), pb = ps.flatMap(q => { const d = C.PIECES[q.k]; return [d.t, Math.round(q.x), Math.round(q.y), q.g | 0, q.rw | 0, dir(q.a === undefined ? 90 : q.a), q.pts === undefined ? d.pts : q.pts, S.id(q.spr || (q.k === 'target' && q.v ? 'targetv' : q.k), 1)]; }), mb = mv.flatMap(m => [Math.round(m.x), Math.round(m.y), clamp(m.r | 0, 1, 120), clamp(Math.round((m.sp || 1) * 128), 16, 900), S.id(m.spr), m.pts === undefined ? 50 : m.pts, m.v ? 1 : 0, 0]), a1 = at, a2 = a1 + fb.length * 2, a3 = a2 + pb.length * 2, a4 = a3 + mb.length * 2, len = a4 + cmap.length * 2;
@@ -207,5 +207,26 @@ C.build_adv = (p, R, X) => {
   return [clamp(st.first | 0, 0, p.rooms.length - 1), items.length, ip, hp, gp.p, gp.b, st.herocol | 0, ...C.SCALES.map(k => Math.max(24, Math.round(v * k))), ...hts];
 };
 C.tile4 = tile4;
+// the picture of a table with its walls drawn over, if it wants them drawn
+const flatC = new WeakMap(); C.flatTable = (t) => { const A = root.SFArt; if (!A || t.skin === 'no' || !(t.walls || []).length) return t.bg; const key = JSON.stringify([t.walls, t.skin]), k = flatC.get(t.bg); if (k && k.key === key) return k.im; const im = C.cloneImg(t.bg), q = { ...t, bg: im }; A.zones({ ...q, mask: null }); A.paintWalls({ ...q, mask: null }, A.SKINS[t.skin] && A.SKINS[t.skin].r); flatC.set(t.bg, { key, im }); return im; };
+// places where a ball would rest for ever, and if it can go from the plunger to the drain at all
+C.checkTable = (p, t) => {
+  const r = C.ballInfo(p).r, s = C.shape(t, r), H = s.H, f = new Uint8Array(256 * H), holes = [], seen = new Uint8Array(256 * H), q = []; for (let i = 0; i < f.length; i++) f[i] = !s.dep[i] || s.mat[i] === 7 || s.mat[i] === 6 ? 1 : 0; const sx = clamp(Math.round(t.start.x), 0, 255), sy = clamp(Math.round(t.start.y), 0, H - 1); let out = false; for (let y = sy - 6; y <= sy + 6; y++) for (let x = sx - 6; x <= sx + 6; x++) { const i = y * 256 + x; if (x >= 0 && x < 256 && y >= 0 && y < H && f[i] && !seen[i]) { seen[i] = 1; q.push(i); } } const flips = t.flips, startOk = q.length > 0;
+  while (q.length) { const i = q.pop(), x = i & 255, y = i >> 8; if (y >= H - 1) { out = true; continue; } for (const [u, v] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const X = x + u, Y = y + v, j = Y * 256 + X; if (X >= 0 && X < 256 && Y >= 0 && f[j] && !seen[j]) { seen[j] = 1; q.push(j); } } }
+  for (let y = 4; y < H - 1; y++) for (let x = 0; x < 256; x++) { const i = y * 256 + x; if (!seen[i] || f[i + 256] || (x && seen[i - 1])) continue; let e = x, open = false; while (e < 256 && seen[y * 256 + e]) { if (f[(y + 1) * 256 + e]) open = true; e++; } if (open || (x && f[i + 255]) || (e < 256 && f[(y + 1) * 256 + e])) continue; const mx = (x + e - 1) / 2; if (Math.abs(mx - t.start.x) < 14 && y > t.start.y - 8) continue; if (flips.some(g => { const d = (mx - g.x) * (g.r ? -1 : 1); return d > -8 && d < 44 && y > g.y - 22 && y < g.y + 30; })) continue; if (t.pieces.some(h => h.k === 'hole' && Math.hypot(h.x - mx, h.y - y) < 14)) continue; if (s.mat[i + 256] === 4 || s.mat[i + 256] === 12) continue; if (!holes.some(h => Math.hypot(h[0] - mx, h[1] - y) < 10)) holes.push([Math.round(mx), y]); }
+  return { startOk, out, holes };
+};
+// ---------- projects to text and back ----------
+const isImg = (o) => o && o.px && o.w && o.h; C.pack = (p) => JSON.stringify(p, (k, v) => { if (isImg(v)) return { $img: C.packImg(v) }; if (v instanceof Uint8Array) return { $b: C.packImg({ w: 1, h: v.length, px: Uint16Array.from(v) }) }; return v; });
+const revive = (k, v) => { if (v && v.$img) return C.unpackImg(v.$img); if (v && v.$b) { const s = v.$b, n = s.h | 0; if (!(n > 0 && n <= 262144)) throw new Error('datos dañados'); const parts = C.unpackImg({ ...s, w: 1, h: n > 1024 ? 1024 : n, big: n }); return Uint8Array.from(parts.px); } return v; };
+C.unpack = (s) => { const p = JSON.parse(s, revive); return C.normalize(p); };
+const okImg = (i, w, h) => isImg(i) && (!w || i.w === w) && (!h || i.h === h) ? i : null;
+C.normalize = (p) => {
+  if (!p || (p.genre !== 'pin' && p.genre !== 'adv')) throw new Error('no es un proyecto de SFCreator'); const fix = (o, d) => { for (const k in d) if (o[k] === undefined || o[k] === null) o[k] = d[k]; return o; }; fix(p, { settings: {}, texts: {}, ending: ['FIN'], sprites: {}, id: Date.now().toString(36) }); fix(p, { title: {}, over: {}, end: {} }); ['title', 'over', 'end'].forEach(k => { if (!okImg(p[k].bg, 256, 224)) p[k].bg = C.img(256, 224, C.hex('#101828')); }); fix(p.title, { text: 'Mi juego', row: 24 }); if (!p.music || !p.music.instruments) p.music = SND.defaultMusic(p.genre); fix(p.music, { samples: [], assign: {}, songs: [], patterns: [], sfx: [] });
+  for (const k in p.sprites) { const s = p.sprites[k]; s.frames = (s.frames || []).filter(f => okImg(f)); if (!s.frames.length) s.frames = [C.img(16, 16)]; fix(s, { name: k }); }
+  if (p.genre === 'pin') { C.PINSET.concat(C.PINRULES).forEach(([k, , d, a, b]) => { p.settings[k] = p.settings[k] === undefined || isNaN(p.settings[k]) ? d : clamp(+p.settings[k], a, b); }); p.tables = (p.tables || []).filter(t => okImg(t.bg, 256)); if (!p.tables.length) throw new Error('el proyecto no tiene mesas'); p.tables.forEach((t, i) => fix(t, { name: 'Mesa ' + (i + 1), walls: [], pieces: [], flips: [], movers: [], start: { x: 240, y: t.bg.h - 16 }, skin: 'neon' })); }
+  else { fix(p.settings, { first: 0, speed: 1.5, herocol: 0, save: 1 }); fix(p, { items: [], flags: [], rules: [] }); p.rooms = (p.rooms || []).filter(r => okImg(r.bg, 0, 160)); if (!p.rooms.length) throw new Error('el proyecto no tiene cuartos'); p.rooms.forEach((r, i) => { fix(r, { name: 'Cuarto ' + (i + 1), spots: [], rules: [], base: 159, start: { x: 40, y: 140 }, scale: { y0: 110, s0: 1, y1: 158, s1: 1 } }); if (!(r.walk instanceof Uint8Array) || r.walk.length !== 1280) r.walk = new Uint8Array(1280); if (r.front && !okImg(r.front, r.bg.w, 160)) r.front = null; }); }
+  return p;
+};
 root.SFCore = C; if (typeof module !== 'undefined') module.exports = C;
 })(typeof window !== 'undefined' ? window : globalThis);
