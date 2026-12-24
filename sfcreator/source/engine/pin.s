@@ -35,6 +35,14 @@
   start
   goal
   friction
+  hudpt                 ; what the scoreboard shows: kind, position, letters, number
+  barch                 ; what is behind it: solid or nothing
+  msgat                 ; letters of the messages
+  gpos                  ; strength bar: 0 none, 1 across, 2 standing at the right, 3 at the left
+  gfull
+  gempty
+  pan                   ; shows the whole table at the start
+  demolen               ; frames of the demonstration
 .endenum
 
 NB = 3*2
@@ -128,6 +136,20 @@ fi: .res 2
 rewd: .res 2
 drained: .res 2
 ltot: .res 2
+hp: .res 2
+hpos: .res 2
+hpar: .res 2
+panv: .res 2
+pan0: .res 2
+pant: .res 2
+glast: .res 2           ; strength already drawn
+ptop: .res 2
+noch: .res 2            ; the button that skipped the tour does not load the plunger
+demot: .res 2
+demon: .res 2
+democ: .res 2
+dpad: .res 2
+ai_t: .res 4
 .export b_on,b_x,b_y,b_vx,b_vy,b_xf,b_yf,scl,sch,balls,f_th,cmy,b_sn,b_id,mult,table,b_h,q_lit
 
 .segment "CODE"
@@ -1180,94 +1202,198 @@ message:                ; A = text, for two seconds
   jsr bar
   ldx #64
   ply
-  lda #$2470
+  lda cfg+G+PG::msgat*2
   sta t0
   jsr txt_center
   lda #110
   sta msgt
+  lda #$FFFF
+  sta glast
   ply
   plx
   rts
 bar:                    ; X = row: solid strip
   ldy #32
-: lda #$2003
+: lda cfg+G+PG::barch*2
   phy
   jsr txt_put
   ply
   dey
   bne :-
   rts
-hud:
+hud:                    ; writes the scoreboard again if something changed
   lda hudd
   bne :+
   rts
 : stz hudd
   phx
-  lda #$2070
+  phy
+  lda cfg+G+PG::hudpt*2
+  sta hp
+@l: ldx hp
+  lda f:$810000,x
+  beq @e
+  asl
+  tay
+  lda f:$810002,x
+  sta hpos
+  lda f:$810004,x
   sta t0
-  ldx #2
-  lda #$2C0B            ; balls
-  jsr txt_put
-  ldx #4
-  lda balls
-  ldy #1
-  jsr txt_num
-  ldx #10
-  lda #$240C            ; x multiplier
-  jsr txt_put
-  ldx #12
-  lda mult
-  ldy #1
-  jsr txt_num
-  ldx #60
-  lda #0
-  ldy #1
-  jsr txt_num
-  ldx #58
-  lda scl
-  ldy #4
-  jsr txt_num
-  ldx #50
-  lda sch
-  ldy #4
-  jsr txt_num
+  lda f:$810006,x
+  sta hpar
+  txa
+  clc
+  adc #8
+  sta hp
+  lda hpos
+  cmp #64
+  bcc :+
+  lda msgt              ; the second row is busy with a message
+  bne @l
+: tyx
+  jsr (hudt-2,x)
+  bra @l
+@e: ply
   plx
   rts
-info:                   ; second row: record and table, or the strength of the plunger
-  ldx #64
-  jsr bar
-  lda #$2C70
-  sta t0
-  ldy #23
-  ldx #64+2
-  jsr txt_str
-  ldx #64+60
+hudt: .word h_chr,h_balls,h_mult,h_pts,h_rec,h_txt,h_icons,h_name
+h_chr:
+  lda t0
+  ldx hpos
+  jmp txt_put
+h_balls:
+  lda balls
+h_dig:
+  ldx hpos
+  ldy #1
+  jmp txt_num
+h_mult:
+  lda mult
+  bra h_dig
+h_rec:
+  lda hih
+  ldy hil
+  bra h_nine
+h_pts:
+  lda sch
+  ldy scl
+h_nine:                 ; nine figures: A, Y and a zero
+  phy
+  pha
+  lda hpos
+  clc
+  adc #6
+  tax
+  pla
+  ldy #4
+  jsr txt_num
+  lda hpos
+  clc
+  adc #14
+  tax
+  pla
+  ldy #4
+  jsr txt_num
+  lda hpos
+  clc
+  adc #16
+  tax
   lda #0
   ldy #1
-  jsr txt_num
-  ldx #64+58
-  lda hil
-  ldy #4
-  jsr txt_num
-  ldx #64+50
-  lda hih
-  ldy #4
   jmp txt_num
+h_name:
+  lda hpar
+  clc
+  adc table
+  bra :+
+h_txt:
+  lda hpar
+: tay
+  ldx hpos
+  jmp txt_str
+h_icons:                ; a drawing for each ball left
+  ldx hpos
+  ldy #0
+: lda cfg+G+PG::barch*2
+  cpy balls
+  bcs :+
+  lda t0
+: jsr txt_put
+  iny
+  cpy hpar
+  bcc :--
+  rts
+info:                   ; the second row and the place of the bar, after a message
+  stz msgt
+  lda #$FFFF
+  sta glast
+  ldx #64
+  jsr bar
+  lda cfg+G+PG::gpos*2
+  cmp #2
+  bcc :+
+  lda #0
+  sta t5
+  sta t6
+  jsr gstand
+: lda #1
+  sta hudd
+  jmp hud
 gauge:
+  lda #20
+  sta msgt
+  lda charge            ; only when it changes: the text goes to the screen by quarters
+  lsr
+  ldy cfg+G+PG::gpos*2
+  cpy #2
+  bcc :+
+  lsr
+: cmp glast
+  beq @x
+  sta glast
+  lda cfg+G+PG::gfull*2
+  sta t5
+  lda cfg+G+PG::gempty*2
+  sta t6
+  lda cfg+G+PG::gpos*2
+  beq @x
+  cmp #2
+  bcs gstand
   ldx #64+2
   ldy #0
 @l: tya
   asl
   cmp charge
-  lda #$2C0D
+  lda t5
   bcc :+
-  lda #$200E
+  lda t6
 : jsr txt_put
   iny
   cpy #30
   bne @l
-  lda #20
-  sta msgt
+@x: rts
+gstand:                 ; 16 squares, from the bottom up
+  ldx #26*64+62
+  lda cfg+G+PG::gpos*2
+  cmp #3
+  bne :+
+  ldx #26*64
+: ldy #0
+@l: tya
+  asl
+  asl
+  cmp charge
+  lda t5
+  bcc :+
+  lda t6
+: jsr txt_put
+  txa
+  sec
+  sbc #66
+  tax
+  iny
+  cpy #16
+  bne @l
   rts
 
 ; ---------- balls ----------
@@ -1391,6 +1517,12 @@ camera:
   lda #$FFF0
   sta t0
 : lda t0
+  bpl :+
+  lda cfg+G+PG::barch*2  ; with nothing behind the scoreboard it goes over the drawing
+  and #$00FF
+  bne :+
+  stz t0
+: lda t0
   bmi :+
   lda tb_h
   sec
@@ -1465,7 +1597,9 @@ stream:                 ; keeps 32 rows of the table around the camera
   jsr pic_strip
 : dec sub
   bne @l
-@x: rts
+@x: lda rlo
+  sta an_top
+  rts
 .segment "BSS"
 focus: .res 2
 .segment "CODE"
@@ -1728,6 +1862,7 @@ load_table:             ; A = table
   bpl :+
   lda #0
 : sta rlo
+  sta an_top
   sta t7
   lda #32
   sta t6
@@ -1753,9 +1888,6 @@ load_table:             ; A = table
   ldx #0
   jsr bar
   jsr info
-  lda #1
-  sta hudd
-  jsr hud
   lda lv+LV::music*2
   jmp music
 
@@ -1904,11 +2036,32 @@ game_start:
   beq :+
   tya
   dec
+: ldy demo
+  beq :+
+  lda cfg+G+PG::demolen*2
+  sta demot
+  lda #52
+  sta democ
+  stz dpad
+  stz ai_t
+  stz ai_t+2
+  lda demon             ; each time another table
+  inc
+  cmp cfg+CFG::nlev*2
+  bcc @dn
+  lda #0
+@dn: sta demon
+  dec
+  bpl :+
+  lda cfg+CFG::nlev*2
+  dec
 : jsr load_table
   jsr new_ball
   jsr draw
   jsr fade_in
+  jsr tour
 main:
+  jsr autoplay
   jsr do_pause
   jsr controls
   jsr plunger
@@ -1970,6 +2123,7 @@ main:
   jsr new_ball
   jsr draw
   jsr fade_in
+  jsr tour
 : lda drained
   bne lost
   jmp main
@@ -2004,6 +2158,7 @@ lost:                   ; the last ball went down
   jsr draw
   jsr hud
   jsr wait
+  jsr demo_chk
   dec t7x
   bne :-
   dec balls
@@ -2013,6 +2168,8 @@ lost:                   ; the last ball went down
   jsr new_ball
   jmp main
 @over:
+  lda demo
+  jne demo_end
   jsr hi_check
   bcc :+
   lda #18+7
@@ -2030,6 +2187,223 @@ lost:                   ; the last ball went down
 .segment "BSS"
 t7x: .res 2
 .segment "CODE"
+
+; ---------- the table from end to end ----------
+tour:
+  stz noch
+  lda cfg+G+PG::pan*2
+  beq @x
+  lda tb_h
+  cmp #240
+  bcs :+
+@x: rts
+: lda #26
+  jsr message
+  lda cmy
+  sta pan0
+  lsr                   ; the tall ones go faster
+  lsr
+  lsr
+  lsr
+  lsr
+  lsr
+  lsr
+  cmp #2
+  bcs :+
+  lda #2
+: sta panv
+  stz ptop
+  lda cfg+G+PG::barch*2
+  and #$00FF
+  beq @up
+  lda #$FFF0            ; under the scoreboard
+  sta ptop
+@up: lda cmy
+  sec
+  sbc panv
+  sta cmy
+  sec
+  sbc ptop
+  bpl :+
+  lda ptop
+  sta cmy
+: jsr @show
+  bcs @back
+  lda cmy
+  cmp ptop
+  bne @up
+  lda #36
+  sta pant
+: jsr @show
+  bcs @back
+  dec pant
+  bne :-
+@dn: jsr @more
+  jsr @show
+  bcs @back
+  lda cmy
+  cmp pan0
+  bne @dn
+  bra @e
+@back:                  ; enough: straight to the ball
+  inc noch
+  lda #14
+  sta panv
+: jsr @more
+  jsr @show
+  lda cmy
+  cmp pan0
+  bne :-
+@e: lda #16
+  jmp message
+@more:
+  lda cmy
+  clc
+  adc panv
+  sta cmy
+  sec
+  sbc pan0
+  bmi :+
+  lda pan0
+  sta cmy
+: rts
+@show:
+  jsr stream
+  jsr draw
+  jsr hud
+  jsr wait
+  jsr demo_chk
+  lda mbt
+  and #$0300
+  bne :+
+  lda padn
+  and #$84B0            ; A, or the ones of the plunger and the flippers
+  bne :+
+  clc
+  rts
+: sec
+  rts
+
+; ---------- the machine plays alone until somebody comes ----------
+demo_chk:               ; does not come back if somebody did
+  lda demo
+  beq @x
+  jsr pressed
+  bne @go
+  lda frame
+  and #63
+  beq @on
+  cmp #44
+  bne @x
+  ldx #5*64
+  jmp row_clear
+@on: lda #$2400
+  sta t0
+  ldx #5*64
+  ldy #0
+  jmp txt_center
+@x: rts
+@go: stz demo
+  lda #0
+  jsr sfx
+  jsr fade_out
+  jmp game_start
+demo_end:
+  jsr fade_out
+  jmp title
+autoplay:
+  lda demo
+  bne :+
+  rts
+: jsr demo_chk
+  dec demot
+  beq demo_end
+  stz mbt
+  stz t9
+  lda b_on
+  cmp #2
+  bne @fl
+  lda charge
+  cmp democ
+  bcs :+
+  lda #$8000
+  sta t9
+  bra @fl
+: jsr rand
+  and #15
+  clc
+  adc #46
+  sta democ
+@fl:
+  ldx #0
+@b: lda b_on,x
+  cmp #1
+  bne @nb
+  ldy #0
+@f: cpy tb_nf
+  bcs @nb
+  lda b_y,x
+  sec
+  sbc f_y,y
+  clc
+  adc #14
+  cmp #28
+  bcs @nf
+  lda b_x,x
+  sec
+  sbc f_x,y
+  sta t0
+  lda f_s,y
+  beq :+
+  lda #0
+  sec
+  sbc t0
+  sta t0
+: lda t0
+  sec
+  sbc #5
+  cmp #30
+  bcs @nf
+  phy
+  lda f_s,y
+  tay
+  lda ai_t,y
+  bne :+
+  jsr rand
+  and #1
+  beq :+
+  lda #20
+  sta ai_t,y
+: ply
+@nf: iny
+  iny
+  bra @f
+@nb: inx
+  inx
+  cpx #NB
+  bne @b
+  lda ai_t
+  beq :+
+  dec ai_t
+  cmp #9
+  bcc :+
+  lda #$0020
+  tsb t9
+: lda ai_t+2
+  beq :+
+  dec ai_t+2
+  cmp #9
+  bcc :+
+  lda #$0010
+  tsb t9
+: lda dpad
+  eor #$FFFF
+  and t9
+  sta padn
+  lda t9
+  sta dpad
+  sta pad
+  rts
 
 controls:
   stz want
@@ -2119,8 +2493,14 @@ controls:
 plunger:                ; hold and let go
   lda b_on
   cmp #2
+  bne @x
+  lda noch
   beq :+
-  rts
+  lda pad
+  and #$8400
+  ora mbt
+  sta noch
+  bne @x
 : lda pad
   and #$8400
   bne @hold
