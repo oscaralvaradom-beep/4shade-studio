@@ -181,7 +181,7 @@ static void group(const obj_t *o) {
   if (o->type == O_TARGET) award100(CFG->ptBank); else { award100(CFG->ptLanes); if (mult < 9) mult++; hudd |= 1; }
   sfx(S_BONUS);
 }
-u8 flasho, flasht, rest, stx, sty, stn;
+u8 flasho, flasht, rest, stx, sty, stn, onf, idl, lsx, lsy, wdt, hl, hr;
 static void pieces(void) {
   const obj_t *o; u8 i; i8 dx, dy; u8 x, y;
   for (i = 0, o = O; i != R->nobj; i++, o++) {
@@ -204,7 +204,8 @@ static void flippers(void) {
     a = f->right ? fr : fl; mv = f->right ? frm : flm;
     s = slope[a]; d = (i16)by - f->y - (((i16)along * s) >> 5);
     if (d < -7 - BE || d > (mv ? 12 : 5)) continue;
-    /* on top of the paddle */
+    /* on top of the paddle; onf: it lies on one that has been held up for a while */
+    idl = 0; if ((f->right ? hr : hl) > 30) onf = 1;
     { i8 nx = f->right ? -(i8)s : s; i16 vn = ((vx >> 1) * nx - (vy >> 1) * 30) >> 4;
       if (vn < 0) { vn = -vn; vn += vn >> 2; vx += ((vn >> 1) * nx) >> 4; vy -= ((vn >> 1) * 30) >> 4; }
       if (mv == 1) { u16 k = (u16)CFG->pinFlip * (u8)(10 + along) >> 2; vx += ((i16)k * nx) >> 5; vy -= k; vx = clampv(vx); vy = clampv(vy); }
@@ -245,8 +246,9 @@ static void enter(u8 n) {
   pbank = R->shape.bank; pmap = R->shape.p; pbeh = pmap + 704; pmsk = pbeh + R->nk;
   flasht = 0; holdo = 255; hudd = 3; music(R->mus);
 }
+static void toplunger(void) { X = (i16)CFG->startX << 6; Y = (i16)CFG->startY << 6; getxy(); vx = vy = 0; rest = stn = onf = idl = 0; }
 static void newball(void) {
-  state = S_WAIT; X = (i16)CFG->startX << 6; Y = (i16)CFG->startY << 6; getxy(); vx = vy = 0; charge = 0; tilted = tilt = 0; saver = CFG->pinSave; savef = 0;
+  state = S_WAIT; toplunger(); charge = 0; tilted = tilt = 0; saver = CFG->pinSave; savef = 0;
   if (room != CFG->start) { hidespr(); scr_off(); enter(CFG->start); hud(); drawall(); wait1(); scr_on(); }
   hudtext(T_LAUNCH);
 }
@@ -263,13 +265,15 @@ static void frame1(void) {
     if (keys & (K_A | K_LEFT) && !tilted) { if (fl < 4) { if (!fl) sfx(S_FLIP); fl++; flm = 1; } } else if (fl) { fl--; flm = 2; }
     if (keys & (K_B | K_RIGHT) && !tilted) { if (fr < 4) { if (!fr) sfx(S_FLIP); fr++; frm = 1; } } else if (fr) { fr--; frm = 2; }
   }
+  if (fl != 4) hl = 0; else if (hl != 255) hl++;
+  if (fr != 4) hr = 0; else if (hr != 255) hr++;
   movers();
   if (state == S_WAIT) {
     if (keys & (K_A | K_B | K_DOWN)) { if (charge < 64) charge++; hudd |= 4; msgt = 0; }
     else if (charge) { vy = -clampv((i16)CFG->pinLaunch * (charge >> 1) >> 1); state = S_PLAY; sfx(S_LAUNCH); charge = 0; msgt = 1; }
     drawall(); return;
   }
-  if (state == S_HOLD) { if (!--holdt) { const obj_t *o = O + holdo; state = S_PLAY; vx = (i16)nxt[o->p1] * 8; vy = (i16)nyt[o->p1] * 8; drawobj(o, 0); sfx(S_LAUNCH); } drawall(); return; }
+  if (state == S_HOLD) { if (!--holdt) { const obj_t *o = O + holdo; idl += 8; state = S_PLAY; vx = (i16)nxt[o->p1] * 8; vy = (i16)nyt[o->p1] * 8; drawobj(o, 0); sfx(S_LAUNCH); } drawall(); return; }
   if (saver) if (++savef == 60) { savef = 0; saver--; }
   /* nudge: push up on the stick; abusing it tilts the machine */
   if (tilt && !(anim & 3)) tilt--;
@@ -282,18 +286,25 @@ static void frame1(void) {
     if (Y < 256 || Y > 11000) break;
     walls(); 
     if (R->nflip) { flippers(); if (flm == 1) flm = 3; if (frm == 1) frm = 3; }
-    pieces(); if (state != S_PLAY) break;
+    pieces(); if (state != S_PLAY || tm) break;   /* still inside a wall: leave the rest for the next frame */
   }
   if (X < 256) { X = 256; vx = -vx; } else if (X > 16100) { X = 16100; vx = -vx; } getxy();
   if (Y < 0) { if (R->up != 255) { Y += 11264; getxy(); k = R->up; goto flipscreen; } if (Y < 256 && vy < 0) { Y = 256; vy = -vy; } }
   else if (Y < 256 && R->up == 255) { Y = 256; if (vy < 0) vy = -vy; }
-  if (room == CFG->start && (u8)(bx - CFG->startX + 5) < 11 && by + 3 >= CFG->startY && vy > -40 && vy < 40 && by < CFG->startY + 24) { if (++rest > 20) { rest = 0; state = S_WAIT; vx = vy = 0; hudtext(T_LAUNCH); } } else rest = 0;
+  if (room == CFG->start && (u8)(bx - CFG->startX + 8) < 17 && by + 3 >= CFG->startY && vy > -40 && vy < 40 && by < CFG->startY + 24) { if (++rest > 20) { state = S_WAIT; toplunger(); hudtext(T_LAUNCH); } } else rest = 0;
   if (Y > 11264) {
     if (R->down != 255) { Y -= 11264; getxy(); k = R->down; goto flipscreen; }
     if (Y > 11700) state = 9;
   }
-  /* a ball that cannot roll away on its own gets a push, like a real table does */
-  if (!(anim & 31)) { if (!fl && !fr && (u8)(bx - stx + 2) < 5 && (u8)(by - sty + 2) < 5) { if (++stn > 2) { stn = 0; vx = (anim & 32) ? -110 : 110; vy = -140; } } else stn = 0; stx = bx; sty = by; }
+  /* no table may trap the ball. If it does not leave a small area it gets pushed, and if that is not enough it goes back to the plunger.
+     Only a ball resting on a raised paddle may wait. Pressing the buttons does not stop this. Forty seconds without touching a paddle also counts as trapped. */
+  if ((u8)(ticks - wdt) > 31) { wdt = ticks;   /* real time, because a wedged ball makes the game slower */
+    if (!onf && (u8)(bx - stx + 16) < 33 && (u8)(by - sty + 16) < 33) {
+      if (++stn > 2 && (u8)(bx - lsx + 3) < 7 && (u8)(by - lsy + 3) < 7) { vx = (stn & 1) == (bx < 128) ? 110 : -110; vy = -140; }
+    } else { stn = 0; stx = bx; sty = by; }
+    onf = 0; idl++; lsx = bx; lsy = by;
+    if (stn > 9 || idl > 75) { if (tilted) { state = 9; return; } newball(); hudtext(T_SAVED); sfx(S_POWER); drawall(); return; }
+  }
   if (CFG->pinExtra && score[0] >= extra) { extra += CFG->pinExtra; if (balls < 9) balls++; hudd |= 2; hudtext(T_EXTRA); sfx(S_BONUS); }
   drawall(); return;
 flipscreen:
