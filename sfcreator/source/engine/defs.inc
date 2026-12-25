@@ -76,7 +76,7 @@ G = CFG::g0*2
 .endenum
 
 .globalzp t0,t1,t2,t3,t4,t5,t6,t7,t8,t9,ta,tb,p0,p1,p2,spr,camx,camy,frame,pad,padn,rnd,oamx,s_fr,s_fl,s_pr
-.global cfg,lv,bright,hdman,pnh,hdt,hdt2,bg1x,bg1y,bg2x,bg2y,shake,flash,curmus,mouse,mdx,mdy,mbt,pic_w,pic_h,fixcol,tmain
+.global cfg,lv,bright,hdman,pnh,hdt,hdt2,hdt3,lnn,lnh,lnv0,lnv1,hdn,hdv,bandx,pic_send,pic_tab,bg1x,bg1y,bg2x,bg2y,shake,flash,curmus,mouse,mdx,mdy,mbt,pic_w,pic_h,fixcol,tmain
 .global wait,sfx,music,rand,smul,mulu,atan,sintab,dq_add,dma_vram,txt_put,txt_clear,txt_num,txt_str,txt_center,txt_find,row_clear,mark
 .global fade_in,fade_out,oam_begin,oam_end,emit_frame,load_level,pic_load,pic_strip,screen_off,save_sum,do_pause,title,gameover,ending,obj_reset
 .global game_start,game_init,game_name,demo,an_top,pressed

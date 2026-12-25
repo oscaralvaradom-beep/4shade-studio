@@ -39,8 +39,16 @@ lv: .res 64
 bright: .res 2
 hdman: .res 2
 pnh: .res 2              ; rooms with a drawn panel: where it scrolls to, and its two lists for line 160
-hdt: .res 16
+hdt: .res 32
+hdn: .res 2              ; bytes of its entries over the panel, which strip each one is, and where the strips are
+hdv: .res 32
+bandx: .res 8
 hdt2: .res 8
+hdt3: .res 26            ; the same for the letters: the 16 lines of the words of the panel move on their own
+lnn: .res 2              ; lines above them, and where the layer is there and in the rest
+lnh: .res 2
+lnv0: .res 2
+lnv1: .res 2
 bg1x: .res 2
 bg1y: .res 2
 bg2x: .res 2
@@ -269,16 +277,43 @@ nmi2:
   lda #$7E
   jsr vcopy
 @notx:
-  lda bg1y
-  sta hdt+3
-  sta hdt+8
+  lda lnh
+  sta hdt3+11
+  sta hdt3+16
+  lda lnv0
+  sta hdt3+13
+  lda lnv1
+  sta hdt3+18
+  A8
+  lda lnn
+  sta hdt3+10
+  eor #$FF
+  clc
+  adc #17
+  sta hdt3+15
+  A16
+  ldx hdn
+  beq @noh
   lda pnh
-  sta hdt+11
+  sta hdt+1,x
+: dex
+  dex
+  dex
+  dex
+  dex
+  ldy hdv,x
+  lda bandx,y
+  clc
+  adc shofs
+  sta hdt+1,x
+  lda bg1y
+  sta hdt+3,x
+  txa
+  bne :-
+@noh:
   lda bg1x
   clc
   adc shofs
-  sta hdt+1
-  sta hdt+6
   A8
   sta $210D
   xba
@@ -1357,7 +1392,7 @@ pic_strip:
   tax
   lda #1024
   ldy #$80
-  jsr @send
+  jsr pic_send
   lda p0
   clc
   adc #1024
@@ -1374,7 +1409,7 @@ pic_strip:
   tax
   lda #64
   ldy #$80
-  bra @send
+  bra pic_send
 @col:
   lda t8               ; column: 20 tiles at column mod 40
 : cmp #40
@@ -1395,7 +1430,7 @@ pic_strip:
   tax
   lda #640
   ldy #$80
-  jsr @send
+  jsr pic_send
   lda p0
   clc
   adc #640
@@ -1413,7 +1448,7 @@ pic_strip:
   tax
 : lda #40
   ldy #$81
-@send:
+pic_send:
   phx
   ldx bright
   cpx #$80

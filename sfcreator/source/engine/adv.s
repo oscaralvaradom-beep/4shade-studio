@@ -34,6 +34,8 @@
   pnbd
   pnc
   pncb
+  lnal                  ; the words of the panel: 0 left, 1 middle, 2 right, and how many pixels lower
+  lnv
 .endenum
 MASK   = BIG            ; where one can walk: a byte per square of 8, 64 per row
 PAR    = BIG+$800       ; how each square was reached
@@ -88,6 +90,9 @@ r_fb: .res 2
 r_fs: .res 2
 r_bl: .res 2
 r_fw: .res 2
+r_fv: .res 2            ; how fast the front layer goes, 32 = as the room
+r_be: .res 8            ; strips of the background: row where each one ends (the last, 20) and how fast it goes
+r_bv: .res 8
 hxf: .res 2             ; hero, 1/64 of pixel
 hyf: .res 2
 hx: .res 2
@@ -124,7 +129,7 @@ ev_s: .res 2
 ev_i: .res 2
 pc: .res 2
 busy: .res 2
-cl: .res 2              ; first column loaded
+cl: .res 8              ; first column loaded, for each strip of the background
 invd: .res 2
 nxr: .res 2             ; next room + 1
 nxx: .res 2
@@ -1104,9 +1109,35 @@ camera:                 ; follows the hero; brings the new columns
   adc camx
   sta camx
 cam_x:
-  lda camx
-  sta bg1x
-  sta bg2x
+  jsr depth
+  ldx #0
+@b: phx
+  lda bandx,x
+  jsr colof
+  cmp cl,x
+  beq @n
+  bcc @u
+  sbc cl,x
+  cmp #5
+  bcc @n
+  lda cl,x              ; one more on the right
+  clc
+  adc #40
+  inc cl,x
+  bra @go
+@u: dec cl,x
+  lda cl,x
+@go: cmp pic_w
+  bcs @n
+  jsr band_col
+@n: plx
+  lda r_be,x
+  inx
+  inx
+  cmp #20
+  bcc @b
+  rts
+colof:                  ; first column that must be there with the layer at A
   lsr
   lsr
   lsr
@@ -1114,22 +1145,193 @@ cam_x:
   sbc #2
   bpl :+
   lda #0
-: cmp cl
-  bcc @u
-  sbc cl
-  cmp #5
-  bcc @x
-  lda cl                ; one more on the right
+: rts
+depth:                  ; where each strip and the front layer are for this place of the camera
+  lda camx
+  sta bg1x
+  ldx #6
+: lda r_bv,x
+  jsr mulv
+  sta bandx,x
+  dex
+  dex
+  bpl :-
+  lda r_fv
+  jsr mulv
+  sta bg2x
+  rts
+mulv:                   ; camx * A / 32. Keeps X
+  cmp #32
+  bne :+
+  lda camx
+  rts
+: xba
+  asl
+  sta t0
+  lda #0
+  ldy #7
+@l: asl
+  asl t0
+  bcc :+
+  adc camx
+  dec                   ; (the carry was set)
+: dey
+  bne @l
+  lsr
+  lsr
+  lsr
+  lsr
+  lsr
+  rts
+; column A of the picture, only the rows of strip X
+band_col:
+  sta t8
+  lda r_be,x
+  cpx #0
+  bne :+
+  stz t7
+  bra :++
+: ldy r_be-2,x
+  sty t7
+: sec
+  sbc t7
+  sta t6                ; rows
+  lda t8
+  asl
+  asl
   clc
-  adc #40
-  inc cl
-  bra @go
-@u: dec cl
-  lda cl
-@go: cmp pic_w
-  bcs @x
-  jmp pic_strip
-@x: rts
+  adc pic_tab
+  tax
+  lda f:$810000,x
+  pha
+  sta p0
+  lda f:$810002,x
+  sta p0+2
+  lda t7
+  asl
+  asl
+  asl
+  asl
+  asl
+  pha
+  clc
+  adc p0
+  sta p0
+  lda t8
+: cmp #40
+  bcc :+
+  sbc #40
+  bra :-
+: asl
+  asl
+  asl
+  asl
+  asl
+  asl
+  sta t9
+  asl
+  asl
+  adc t9                ; *320 words
+  adc #V_BG
+  sta t9
+  lda t7
+  asl
+  asl
+  asl
+  asl
+  adc t9
+  tax
+  lda t6
+  asl
+  asl
+  asl
+  asl
+  asl
+  ldy #$80
+  jsr pic_send
+  pla
+  sta t9                ; row * 32
+  lda t7
+  asl
+  adc #640
+  sta p0
+  pla
+  clc
+  adc p0
+  sta p0
+  lda t8
+  and #31
+  clc
+  adc #V_MAP1
+  adc t9
+  tax
+  lda t8
+  and #32
+  beq :+
+  txa
+  clc
+  adc #$400
+  tax
+: lda t6
+  asl
+  ldy #$81
+  jmp pic_send
+hdt_make:               ; the list of the first layer: the strips, and from line 160 on the panel
+  stz t0                ; line where it is
+  ldx #0
+  ldy #0                ; strip
+@b: lda r_be,y
+  asl
+  asl
+  asl
+  sec
+  sbc t0
+  sta t1                ; its lines, 127 at most each time
+@s: lda t1
+  cmp #128
+  bcc :+
+  lda #127
+: sta hdt,x             ; (the bytes after it are written in each blank)
+  tya
+  sta hdv,x
+  lda hdt,x
+  and #$00FF
+  eor #$FFFF
+  sec
+  adc t1
+  sta t1
+  txa
+  clc
+  adc #5
+  tax
+  lda t1
+  bne @s
+  lda r_be,y
+  asl
+  asl
+  asl
+  sta t0
+  iny
+  iny
+  cmp #160
+  bcc @b
+  lda #1
+  sta hdt,x
+  stz hdt+5,x           ; (and the end)
+  lda #$FFFF
+  sta hdt+3,x
+  stx hdn
+  A8
+  lda #$03
+  sta $4310
+  lda #$0D
+  sta $4311
+  lda #$7E
+  sta $4314
+  A16
+  lda #.loword(hdt)
+  sta $4312
+  rts
 
 ; ---------- cursor ----------
 cursor:
@@ -1494,7 +1696,104 @@ sentence:               ; the line that says what will be done
   sta hotl
   lda held
   sta heldl
-line:
+line:                   ; writes it and says where the letters layer moves in those 16 lines
+  jsr line0
+  cpx #21*64+2
+  bcc :+
+  jsr wrap
+: lda #$FFFF
+  sta lnv0
+  sta lnv1
+  stz lnh
+  lda #8
+  sta lnn
+  lda busy
+  cmp #2
+  beq @x
+  cpx #21*64+2          ; two rows of words fill the place
+  bcs @x
+  txa
+  sec
+  sbc #20*64+2
+  beq @x
+  asl
+  asl                   ; its width
+  sta t0
+  lda #240
+  sec
+  sbc t0
+  ldx cfg+G+AG::lnal*2
+  beq @l
+  dex
+  bne :+
+  lsr
+: eor #$FFFF
+  inc
+  sta lnh
+@l: lda cfg+G+AG::lnv*2
+  beq @x
+  sta lnn
+  eor #$FFFF
+  sta lnv1
+  lda #7                ; above them, the empty row that comes after
+  sta lnv0
+@x: rts
+wrap:                   ; the word that does not fit goes whole to the row below. X = where the letters end
+  stx t9
+  ldx #20*64+62
+@l: lda f:TXTB,x
+  cmp pfill
+  beq @f
+  and #$00FF
+  cmp #$0020
+  beq @f
+  dex
+  dex
+  cpx #20*64+2
+  bne @l
+@x: ldx t9
+  rts
+@f: stx t8
+  txa
+  eor #$FFFF
+  clc
+  adc t9                ; bytes after the space
+  dec
+  cmp #63
+  bcs @x
+  sta t7
+  adc #21*64+2
+  sta t9                ; where they will end
+  ldy t7
+  beq @x
+@c: tya
+  clc
+  adc t8
+  tax
+  lda f:TXTB,x
+  pha
+  tya
+  clc
+  adc #21*64
+  tax
+  pla
+  sta f:TXTB,x
+  dey
+  dey
+  bne @c
+  ldx t8
+: lda pfill
+  sta f:TXTB,x
+  inx
+  inx
+  cpx #21*64+2
+  bne :-
+  ldx #20*64
+  jsr mark
+  ldx #21*64
+  jsr mark
+  bra @x
+line0:
   ldx #20*64
 : lda pfill
   phx
@@ -1550,7 +1849,10 @@ line:
   dec
   jsr itemtx
   jmp txt_str
-@x: rts
+@x: lda held
+  bne :+
+  ldx #20*64+2
+: rts
 itemtx:                 ; name of thing A: number of the text in Y. Keeps X
   phx
   asl
@@ -2244,6 +2546,30 @@ padx: .res 2
 ; It is in the first layer, under the room, with its own drawings: from line 160 on, that layer looks at another part of
 ; the memory and does not scroll. The last colours of the background are its own.
 pan_load:
+  lda #$FFFF
+  sta lnv0
+  sta lnv1
+  stz lnh
+  lda #8
+  sta lnn
+  A8
+  ldx #25
+: lda pan_l3,x
+  sta hdt3,x
+  dex
+  bpl :-
+  lda #$03
+  sta $4330
+  lda #$11
+  sta $4331
+  lda #$7E
+  sta $4334
+  A16
+  lda #.loword(hdt3)
+  sta $4332
+  jsr hdt_make
+  lda #$000A
+  sta hdman
   lda cfg+G+AG::pnm*2
   bne :+
   rts
@@ -2287,35 +2613,23 @@ pan_load:
   sta $4304
   lda #1
   sta $420B
-  ldx #15               ; the two lists: 160 lines as always, then the panel
-: lda pan_l1,x
-  sta hdt,x
-  dex
-  bpl :-
-  ldx #6
+  ldx #6                ; where the drawings are: 160 lines as always, then the panel
 : lda pan_l2,x
   sta hdt2,x
   dex
   bpl :-
-  lda #$03
-  sta $4310
-  lda #$0D
-  sta $4311
   stz $4320
   lda #$0B
   sta $4321
   lda #$7E
-  sta $4314
   sta $4324
   A16
-  lda #.loword(hdt)
-  sta $4312
   lda #.loword(hdt2)
   sta $4322
-  lda #$0006
+  lda #$000E
   sta hdman
   rts
-pan_l1: .byte 127,0,0,0,0, 33,0,0,0,0, 1,0,0,$FF,$FF, 0
+pan_l3: .byte 127,0,0,$FF,$FF, 33,0,0,$FF,$FF, 8,0,0,$FF,$FF, 8,0,0,$FF,$FF, 1,0,0,$FF,$FF, 0
 pan_l2: .byte 127,$22, 33,$22, 1,$24, 0
 
 ; ---------- rooms ----------
@@ -2331,7 +2645,7 @@ enter:                  ; room, hero at nxx,nxy looking at nxf
   iny
   inx
   inx
-  cpx #30
+  cpx #48
   bne :-
   ldx #0                ; the mask of where one can walk, 1 bit per square
   ldy r_mk
@@ -2435,29 +2749,30 @@ enter:                  ; room, hero at nxx,nxy looking at nxf
   sta t0
 : lda t0
   sta camx
-  sta bg1x
-  sta bg2x
   lda #$FFFF
   sta bg2y
-  lda t0
-  lsr
-  lsr
-  lsr
-  sec
-  sbc #2
-  bpl :+
-  lda #0
-: sta cl
-  sta t7
+  jsr depth
+  ldx #0
+@b: lda bandx,x
+  jsr colof
+  sta cl,x
+  sta t4
   lda #40
-  sta t6
-@c: lda t7
+  sta t5
+@c: lda t4
   cmp pic_w
   bcs :+
-  jsr pic_strip
-: inc t7
-  dec t6
+  phx
+  jsr band_col
+  plx
+: inc t4
+  dec t5
   bne @c
+  lda r_be,x
+  inx
+  inx
+  cmp #20
+  bcc @b
   jsr panel
   lda nxx
   sta sv_x
