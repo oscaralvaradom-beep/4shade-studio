@@ -38,6 +38,9 @@ cfg: .res 256
 lv: .res 64
 bright: .res 2
 hdman: .res 2
+pnh: .res 2              ; rooms with a drawn panel: where it scrolls to, and its two lists for line 160
+hdt: .res 16
+hdt2: .res 8
 bg1x: .res 2
 bg1y: .res 2
 bg2x: .res 2
@@ -266,9 +269,16 @@ nmi2:
   lda #$7E
   jsr vcopy
 @notx:
+  lda bg1y
+  sta hdt+3
+  sta hdt+8
+  lda pnh
+  sta hdt+11
   lda bg1x
   clc
   adc shofs
+  sta hdt+1
+  sta hdt+6
   A8
   sta $210D
   xba
@@ -290,7 +300,8 @@ nmi2:
   sta $2112
   lda tmain
   sta $212C
-  ldx hdman            ; without a sky of its own the fixed colour is free for flashes
+  lda hdman            ; without a sky of its own the fixed colour is free for flashes
+  and #$60
   bne :+
   lda flash
   ora #$E0

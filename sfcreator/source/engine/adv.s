@@ -23,6 +23,17 @@
   hidle                 ; how long each frame of the hero lasts: standing, walking, talking
   hwalk
   htalk
+  pnm                   ; drawn panel (0: none): its map, its drawings in two pieces, its colours
+  pnmb
+  pna
+  pnab
+  pnal
+  pnb
+  pnbb
+  pnbl
+  pnbd
+  pnc
+  pncb
 .endenum
 MASK   = BIG            ; where one can walk: a byte per square of 8, 64 per row
 PAR    = BIG+$800       ; how each square was reached
@@ -90,6 +101,8 @@ wn: .res 2              ; frames to the next point, 0 = still
 wvx: .res 2
 wvy: .res 2
 pn: .res 2              ; points left
+pfill: .res 2            ; behind the letters of the panel, and how they are written
+pattr: .res 2
 hmode: .res 2            ; what the hero does, time in this frame, frame 0-3
 hcnt: .res 2
 hph: .res 2
@@ -1036,7 +1049,7 @@ slotpos:                ; square Y of the bag: t0,t1
   cmp #10
   bcc :+
   sbc #10
-  ldx #202
+  ldx #204
 : stx t1
   sta t2
   asl
@@ -1397,8 +1410,23 @@ under:
 ; ---------- panel ----------
 PATTR = $0070           ; letters over the solid colour, behind the sprites
 panel:                  ; draws it whole
+  lda cfg+G+AG::pnm*2   ; over a drawn one the letters go in front. The answers to choose hide it
+  beq @pl
+  lda busy
+  cmp #2
+  beq @pl
+  stz pnh
+  stz pfill
+  lda #$2000
+  bra :+
+@pl: lda #256
+  sta pnh
+  lda #$0003
+  sta pfill
+  lda #PATTR
+: sta pattr
   ldx #20*64
-: lda #$0003
+: lda pfill
   phx
   jsr txt_put
   plx
@@ -1411,7 +1439,9 @@ panel:                  ; draws it whole
   cmp #2
   bne :+
   rts
-: ldy #0                ; squares
+: lda pfill
+  beq @e
+  ldy #0                ; squares
 @s: cpy #20
   bcs @e
   phy
@@ -1466,7 +1496,7 @@ sentence:               ; the line that says what will be done
   sta heldl
 line:
   ldx #20*64
-: lda #$0003
+: lda pfill
   phx
   jsr txt_put
   plx
@@ -1475,11 +1505,12 @@ line:
   cpx #22*64            ; (a long one goes on below)
   bne :-
   ldx #20*64+2
-  lda #PATTR
+  lda pattr
   sta t0
   lda held
   beq @name
-  lda #PATTR|$0400
+  lda pattr
+  ora #$0400
   sta t0
   ldy #16
   jsr txt_str
@@ -2209,6 +2240,84 @@ cursor2:                ; the cursor with the mouse only
 padx: .res 2
 .segment "CODE"
 
+; ---------- a drawn panel ----------
+; It is in the first layer, under the room, with its own drawings: from line 160 on, that layer looks at another part of
+; the memory and does not scroll. The last colours of the background are its own.
+pan_load:
+  lda cfg+G+AG::pnm*2
+  bne :+
+  rts
+: sta p0
+  lda cfg+G+AG::pnmb*2
+  sta p0+2
+  lda #512
+  ldy #V_MAP1+20*32
+  jsr dma_vram
+  ldy #V_MAP1+$400+20*32 ; at its right, nothing: that is what is seen behind the answers
+  sty $2116
+  ldx #256
+  lda #511
+: sta $2118
+  dex
+  bne :-
+  lda cfg+G+AG::pna*2
+  sta p0
+  lda cfg+G+AG::pnab*2
+  sta p0+2
+  lda cfg+G+AG::pnal*2
+  ldy #$7400
+  jsr dma_vram
+  lda cfg+G+AG::pnb*2
+  sta p0
+  lda cfg+G+AG::pnbb*2
+  sta p0+2
+  lda cfg+G+AG::pnbl*2
+  ldy cfg+G+AG::pnbd*2
+  jsr dma_vram
+  lda cfg+G+AG::pnc*2
+  sta $4302
+  lda #32
+  sta $4305
+  lda #$2200
+  sta $4300
+  A8
+  lda #112
+  sta $2121
+  lda cfg+G+AG::pncb*2
+  sta $4304
+  lda #1
+  sta $420B
+  ldx #15               ; the two lists: 160 lines as always, then the panel
+: lda pan_l1,x
+  sta hdt,x
+  dex
+  bpl :-
+  ldx #6
+: lda pan_l2,x
+  sta hdt2,x
+  dex
+  bpl :-
+  lda #$03
+  sta $4310
+  lda #$0D
+  sta $4311
+  stz $4320
+  lda #$0B
+  sta $4321
+  lda #$7E
+  sta $4314
+  sta $4324
+  A16
+  lda #.loword(hdt)
+  sta $4312
+  lda #.loword(hdt2)
+  sta $4322
+  lda #$0006
+  sta hdman
+  rts
+pan_l1: .byte 127,0,0,0,0, 33,0,0,0,0, 1,0,0,$FF,$FF, 0
+pan_l2: .byte 127,$22, 33,$22, 1,$24, 0
+
 ; ---------- rooms ----------
 enter:                  ; room, hero at nxx,nxy looking at nxf
   lda room
@@ -2301,6 +2410,7 @@ enter:                  ; room, hero at nxx,nxy looking at nxf
   cmp #20
   bne @fr
 @nof:
+  jsr pan_load
   lda nxx
   ldy nxy
   jsr put_hero
