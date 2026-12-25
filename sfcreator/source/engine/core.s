@@ -43,6 +43,7 @@ bg1y: .res 2
 bg2x: .res 2
 bg2y: .res 2
 shake: .res 2
+shofs: .res 2           ; where the shaking has the picture now
 flash: .res 2          ; brightness added to everything, goes down by itself
 fixcol: .res 2
 tmain: .res 2
@@ -265,12 +266,12 @@ nmi2:
   lda #$7E
   jsr vcopy
 @notx:
-  A8
   lda bg1x
   clc
-  adc shake
+  adc shofs
+  A8
   sta $210D
-  lda bg1x+1
+  xba
   sta $210D
   lda bg1y
   sta $210E
@@ -492,11 +493,16 @@ wait:                  ; ends the frame: shows it and waits for the next one
   lda flash
   beq :+
   dec flash
-: lda shake
-  beq :+
+: stz shofs            ; from side to side, less each time, and back to its place
+  lda shake
+  beq :++
   dec
-  eor #1
   sta shake
+  bit #1
+  beq :+
+  eor #$FFFF
+  inc
+: sta shofs
 : lda #1
   sta vready
 : wai
@@ -1173,6 +1179,7 @@ screen_off:
   stz hdman
   stz flash
   stz shake
+  stz shofs
   jsr wait
   A8
   lda #$8F

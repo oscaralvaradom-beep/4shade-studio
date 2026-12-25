@@ -146,6 +146,8 @@ glast: .res 2           ; strength already drawn
 ptop: .res 2
 noch: .res 2            ; the button that skipped the tour does not load the plunger
 demot: .res 2
+saved: .res 2           ; this ball was already saved once
+inlane: .res 2          ; launched and still over the plunger
 demon: .res 2
 democ: .res 2
 dpad: .res 2
@@ -878,7 +880,8 @@ reward:
   sta saver
 : lda #20
   bra @say
-@sv: lda #20
+@sv: stz saved
+  lda #20
   clc
   adc cfg+G+PG::saver*2
   sta saver
@@ -2027,6 +2030,7 @@ game_start:
   stz sch
   lda #1
   sta mult
+  stz saved
   lda cfg+G+PG::balls*2
   sta balls
   lda cfg+G+PG::extra*2
@@ -2137,17 +2141,18 @@ lost:                   ; the last ball went down
   bne @gone
   lda saver
   beq @gone
-  pha
+  lda saved             ; only once: otherwise the balls would never go down
+  bne @gone
   jsr new_ball
+  stz saver
+  inc saved
   lda #17
   jsr message
   lda #14
   jsr sfx
-  pla
-  lsr
-  sta saver
   jmp main
 @gone:
+  stz saved
   lda #3
   jsr sfx
   lda #1
@@ -2452,12 +2457,15 @@ controls:
   and #3
   bne :+
   dec tiltv
-: lda padn
+: lda b_on              ; with the ball waiting these buttons launch it
+  cmp #2
+  beq @x
+  lda padn
   and #$0840
   beq @x
   lda tilted
   bne @x
-  lda #3
+  lda #6
   sta shake
   lda tiltv
   clc
@@ -2497,12 +2505,12 @@ plunger:                ; hold and let go
   lda noch
   beq :+
   lda pad
-  and #$8400
+  and #$8C40
   ora mbt
   sta noch
   bne @x
 : lda pad
-  and #$8400
+  and #$8C40
   bne @hold
   lda mbt
   and #3
@@ -2510,8 +2518,13 @@ plunger:                ; hold and let go
   beq @hold
   lda charge
   beq @x
+  lsr                   ; a short touch also moves it: from 44 to 100 %
+  lsr
+  sta t0
+  lda charge
   asl
-  asl
+  adc t0
+  adc #112
   tay
   lda cfg+G+PG::launch*2
   jsr mulu
@@ -2523,6 +2536,7 @@ plunger:                ; hold and let go
   lda #1
   sta b_on
   sta msgt
+  sta inlane
   lda #6
   jmp sfx
 @hold:
@@ -2572,7 +2586,7 @@ after:                  ; once per frame: holes, balls that fall, trapped balls
   cmp #1
   jne @cam
   lda b_y,x
-  bmi @cam
+  jmi @cam
   sbc #12               ; (one less: the carry does not matter)
   bmi :+
   cmp tb_h
@@ -2598,7 +2612,12 @@ after:                  ; once per frame: holes, balls that fall, trapped balls
   clc
   adc #6
   cmp #13
-  bcs @cam
+  bcc :++
+  cpx #0
+  bne :+
+  stz inlane
+: bra @cam
+:
   lda b_y,x
   sec
   sbc tb_sy
@@ -2606,7 +2625,15 @@ after:                  ; once per frame: holes, balls that fall, trapped balls
   adc #6
   cmp #40
   bcs @cam
-  lda b_vy,x
+  cpx #0                ; it did not get out: ready again without waiting for it to settle
+  bne :+
+  lda inlane
+  beq :+
+  lda b_vy
+  jmi @cam
+  jsr place
+  bra @cam
+: lda b_vy,x
   clc
   adc #300              ; (at rest it still has what gravity adds)
   cmp #600
