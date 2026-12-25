@@ -8,7 +8,7 @@
   room0
   nitems
   items                 ; bank $81: name, description of each thing
-  hidini                ; bank $81: places hidden at the start, 128 bytes
+  hidini                ; bank $81: places hidden at the start, 256 bytes
   grules
   grulesb
   herocol
@@ -72,7 +72,7 @@ face: .res 2            ; 0 right, 1 left, 2 front, 3 back
 flags: .res 64
 ninv: .res 2
 inv: .res 48
-hid: .res 128
+hid: .res 256            ; a bit per place, 32 in each of the 64 rooms
 st_e:
 STN = st_e-st_b
 r_w: .res 2             ; copy of the room's record
@@ -2199,17 +2199,9 @@ say:
   lda #72
   sta sayy
 @go:
-  lda sayt              ; its address
-  asl
-  clc
-  adc cfg+CFG::textpt*2
-  tay
-  lda cfg+CFG::textbk*2
-  sta p2+2
-  stz p2
-  lda [p2],y
-  sta sayt
-  tay                   ; how many lines, how many letters
+  ldy sayt              ; its address
+  jsr txt_adr
+  sty sayt              ; how many lines, how many letters
   stz t3
   ldx #1
 : lda [p2],y
@@ -2875,7 +2867,7 @@ game_start:             ; A = 1: goes on with the saved one
   inx
   iny
   iny
-  cpy #128
+  cpy #256
   bne :-
   lda cfg+G+AG::room0*2
   ldy cfg+CFG::boot*2

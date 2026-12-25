@@ -935,8 +935,9 @@ txt_put:               ; A = character with its attributes, X = position (row*64
   inx
   inx
   rts
-txt_str:               ; Y = number of the text, X = position, t0 = attributes. $0A goes to the next line
+txt_adr:               ; Y = number of the text: Y = its address, p2 = its bank. Keeps X
   tya
+  asl
   asl
   clc
   adc cfg+CFG::textpt*2
@@ -945,7 +946,15 @@ txt_str:               ; Y = number of the text, X = position, t0 = attributes. 
   sta p2+2
   stz p2
   lda [p2],y
-  tay
+  pha
+  iny
+  iny
+  lda [p2],y
+  sta p2+2
+  ply
+  rts
+txt_str:               ; Y = number of the text, X = position, t0 = attributes. $0A goes to the next line
+  jsr txt_adr
 txt_find:              ; the same with Y = address
   stx t1
 @l: lda [p2],y
@@ -970,16 +979,7 @@ txt_find:              ; the same with Y = address
 txt_center:            ; Y = text, X = start of the row, t0 = attributes
   phx
   phy
-  tya
-  asl
-  clc
-  adc cfg+CFG::textpt*2
-  tay
-  lda cfg+CFG::textbk*2
-  sta p2+2
-  stz p2
-  lda [p2],y
-  tay
+  jsr txt_adr
   ldx #0
 : lda [p2],y
   and #$00FF
