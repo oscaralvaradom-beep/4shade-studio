@@ -20,6 +20,9 @@
   height1
   height2
   height3
+  hidle                 ; how long each frame of the hero lasts: standing, walking, talking
+  hwalk
+  htalk
 .endenum
 MASK   = BIG            ; where one can walk: a byte per square of 8, 64 per row
 PAR    = BIG+$800       ; how each square was reached
@@ -87,7 +90,9 @@ wn: .res 2              ; frames to the next point, 0 = still
 wvx: .res 2
 wvy: .res 2
 pn: .res 2              ; points left
-hanim: .res 2
+hmode: .res 2            ; what the hero does, time in this frame, frame 0-3
+hcnt: .res 2
+hph: .res 2
 talk: .res 2            ; 0 nobody, 1 hero, 2 + place
 curx: .res 2            ; cursor on the screen
 cury: .res 2
@@ -646,8 +651,7 @@ walk_step:              ; one frame
   lda wn
   bne :+
   rts
-: inc hanim
-  lda hxf
+: lda hxf
   clc
   adc wvx
   sta hxf
@@ -979,47 +983,50 @@ hero:
   sbc t2
   sta t0
   jmp emit_frame
-; frames: 0 side, 1-4 walking, 5 talking; 6 front, 7-8, 9 talking; 10 back, 11-12
+; 36 frames: 12 standing, 12 walking, 12 talking; each 4 from the side, 4 from the front, 4 from behind
 herofr:
   stz s_fl
   lda face
   cmp #1
   bne :+
   inc s_fl
-: lda hanim
-  lsr
-  lsr
-  lsr
-  sta t2
-  ldy face
+: ldy #0                ; what it does: 0 stands, 2 walks, 4 talks
   lda talk
   cmp #1
-  bne @w
-  lda frame
-  and #8
-  beq @w
-  lda frtalk,y
-  and #$00FF
-  rts
-@w: lda wn
-  bne @wk
-  lda fridle,y
-  and #$00FF
-  rts
-@wk: lda t2
-  cpy #2
-  bcs :+
+  bne :+
+  ldy #4
+  bra @m
+: lda wn
+  beq @m
+  ldy #2
+@m: cpy hmode
+  beq :+
+  sty hmode             ; something else: from its first frame
+  stz hcnt
+  stz hph
+  bra @f
+: inc hcnt
+  lda hcnt
+  cmp cfg+G+AG::hidle*2,y
+  bcc @f
+  stz hcnt
+  lda hph
+  inc
   and #3
-  inc
-  rts
-: and #1
-  clc
-  adc fridle,y
-  and #$00FF
-  inc
-  rts
-fridle: .byte 0,0,6,10,0
-frtalk: .byte 5,5,9,10,0
+  sta hph
+@f: lda hmode
+  asl
+  adc hmode             ; *6
+  asl
+  adc hph
+  ldy face
+  cpy #2
+  bcc :+
+  adc #3                ; carry is set: 4
+  cpy #3
+  bcc :+
+  adc #3
+: rts
 .segment "BSS"
 t1x: .res 2
 .segment "CODE"
