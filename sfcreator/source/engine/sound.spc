@@ -21,6 +21,7 @@ sfxn = $15
 mlen = $16
 mloop = $17
 jump = $18
+vol = $19
 c_pl = $20       ; every voice: 8 of each
 c_ph = $28
 c_wt = $30
@@ -672,6 +673,19 @@ vo1:
 vo2:
   mov a,#0
   mov c_du+x,a
+  mov a,!data+8    ; general volume: music, effects. 255 leaves it as it is
+  cmp x,#6
+  bcc vog
+  mov a,!data+9
+vog:
+  mov y,a
+  mov a,c_vo+x
+  cmp y,#255
+  beq vof
+  mul ya
+  mov a,y
+vof:
+  mov vol,a
   mov a,x
   xcn a
   mov $f2,a
@@ -681,7 +695,7 @@ vo2:
   mov y,a
   mov a,!pant+y
   mov y,a
-  mov a,c_vo+x
+  mov a,vol
   mul ya
   mov $f3,y
   inc $f2
@@ -689,7 +703,7 @@ vo2:
   mov y,a
   mov a,!pant+y
   mov y,a
-  mov a,c_vo+x
+  mov a,vol
   mul ya
   mov $f3,y
   inc $f2
@@ -740,5 +754,5 @@ vox:
   ret
 pant: db 0,12,25,38,51,64,77,89,102,115,128,140,153,166,179,192,204,217,230,243,255
   align
-dir:               ; table of samples, 32 at most; then four pointers: songs, instruments, patterns, effects
+dir:               ; table of samples, 32 at most; then four pointers: songs, instruments, patterns, effects; and two volumes: music, effects
 data = dir+128

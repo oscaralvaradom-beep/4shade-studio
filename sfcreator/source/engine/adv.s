@@ -1691,7 +1691,14 @@ a_give: jsr getb
   inx
   inx
   stx ninv
-  lda #2
+  asl                   ; every thing has its own sound
+  asl
+  clc
+  adc cfg+G+AG::items*2
+  tax
+  lda f:$810002,x
+  xba
+  and #$00FF
   jmp sfx
 : pla
   rts
@@ -2630,6 +2637,7 @@ act_lbag: and #$007F
   adc cfg+G+AG::items*2
   tax
   lda f:$810002,x
+  and #$00FF
   bra tell
 nothing: lda #19
 tell:                   ; the hero says text A

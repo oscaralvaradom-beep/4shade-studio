@@ -43,6 +43,9 @@
   gempty
   pan                   ; shows the whole table at the start
   demolen               ; frames of the demonstration
+  sflip                 ; sounds: flippers, launch, bumper walls
+  slaunch
+  sbump
 .endenum
 
 NB = 3*2
@@ -80,6 +83,7 @@ tb_nm: .res 2
 tb_pm: .res 2
 tb_cm: .res 2
 tb_cb: .res 2
+tb_la: .res 2           ; strength of the plunger: enough to leave the lane of this table
 tb_r: .res 10
 f_x: .res 16
 f_y: .res 16
@@ -95,6 +99,7 @@ q_rw: .res 64
 q_pa: .res 64
 q_pt: .res 64
 q_sp: .res 64
+q_sn: .res 64
 q_lit: .res 64
 q_an: .res 64
 m_x: .res 16
@@ -147,9 +152,13 @@ ptop: .res 2
 noch: .res 2            ; the button that skipped the tour does not load the plunger
 demot: .res 2
 saved: .res 2           ; this ball was already saved once
+sndn: .res 2
+mvsn: .res 2
+fell: .res 2
+xgot: .res 2            ; this ball already won another one
+xtot: .res 2            ; the ones won in this game
 inlane: .res 2          ; launched and still over the plunger
 demon: .res 2
-democ: .res 2
 dpad: .res 2
 ai_t: .res 4
 .export b_on,b_x,b_y,b_vx,b_vy,b_xf,b_yf,scl,sch,balls,f_th,cmy,b_sn,b_id,mult,table,b_h,q_lit
@@ -449,18 +458,20 @@ m_bump:
   bcs bump2
   lda #10
   sta q_an,y
-  lda q_x,y
-  sta t0
+  lda q_sn,y
+  sta sndn
   lda q_pt,y
   bra bump3
-bump2: lda cfg+G+PG::ptbump*2
+bump2: lda cfg+G+PG::sbump*2
+  sta sndn
+  lda cfg+G+PG::ptbump*2
 bump3:
   jsr award
   lda #6
   sta b_cool,x
   lda #2
   sta flash
-  lda #9
+  lda sndn
   jsr sfxx
   jmp m_push
 m_target:
@@ -480,7 +491,7 @@ m_target:
   lda q_pt,y
   phy
   jsr award
-  lda #11
+  lda q_sn,y
   jsr sfxx
   ply
   jmp group
@@ -867,12 +878,14 @@ reward:
 : lda b_on,x
   bne :+
   jsr place
-  lda cfg+G+PG::launch*2
+  lda tb_la
   jsr rnd_launch
 : inx
   inx
   cpx #NB
   bne :--
+  lda cfg+G+PG::saver*2  ; only for those who want balls saved
+  beq :+
   lda saver
   cmp #10
   bcs :+
@@ -880,12 +893,16 @@ reward:
   sta saver
 : lda #20
   bra @say
-@sv: stz saved
-  lda #20
+@sv: lda saved          ; each ball is saved once at most
+  beq :+
+  lda cfg+G+PG::ptgroup*2
+  jsr award
+  bra @x
+: lda #20
   clc
   adc cfg+G+PG::saver*2
   sta saver
-  lda #17
+  lda #27
   bra @say
 @jk: lda cfg+G+PG::ptjack*2
   jsr award
@@ -907,7 +924,18 @@ reward:
 @x: ply
   plx
   rts
-extra:
+extra:                  ; one for each ball played, or the game would never end
+  lda xgot
+  bne :+
+  lda xtot              ; and no more in a game than the balls it starts with
+  cmp cfg+G+PG::balls*2
+  bcc :++
+: lda cfg+G+PG::ptgroup*2
+  jsr award
+  lda #14
+  jmp sfxx
+: inc xgot
+  inc xtot
   lda balls
   cmp #9
   bcs :+
@@ -1022,7 +1050,7 @@ sensors:                ; ball X
   sta q_lit,y
   lda q_pt,y
   jsr award
-  lda #12
+  lda q_sn,y
   jsr sfxx
   jmp group
 @spin:
@@ -1030,7 +1058,7 @@ sensors:                ; ball X
   sta q_an,y
   lda q_pt,y
   jsr award
-  lda #13
+  lda q_sn,y
   jmp sfxx
 @far:
   tya
@@ -1056,7 +1084,7 @@ sensors:                ; ball X
   sta q_an,y
   lda q_pt,y
   jsr award
-  lda #14
+  lda q_sn,y
   jsr sfxx
   lda q_rw,y
   beq @e
@@ -1099,6 +1127,12 @@ movers:
   iny
   lda [p0],y
   sta t8                ; 1 = up and down
+  iny
+  iny
+  lda [p0],y
+  sta mvsn
+  dey
+  dey
   lda m_t,x
   beq :+
   dec m_t,x
@@ -1183,7 +1217,7 @@ movers:
   lda t7
   phy
   jsr award
-  lda #11
+  lda mvsn
   jsr sfxx
   ply
   bra @n
@@ -1490,7 +1524,7 @@ watch:                  ; every 32 frames, ball X
   rts
 @back:
   jsr place
-  lda cfg+G+PG::launch*2         ; with other balls around it goes out by itself
+  lda tb_la         ; with other balls around it goes out by itself
   sta t0
   lda b_on
   dec
@@ -1786,7 +1820,7 @@ load_table:             ; A = table
   iny
   inx
   inx
-  cpx #22
+  cpx #24
   bne :-
   ldy tb_pf             ; flippers
   ldx #0
@@ -1828,6 +1862,8 @@ load_table:             ; A = table
   sta q_pt,x
   jsr @nx
   sta q_sp,x
+  jsr @nx
+  sta q_sn,x
   iny
   iny
   stz q_lit,x
@@ -2031,6 +2067,9 @@ game_start:
   lda #1
   sta mult
   stz saved
+  stz xgot
+  stz xtot
+  stz drained
   lda cfg+G+PG::balls*2
   sta balls
   lda cfg+G+PG::extra*2
@@ -2044,8 +2083,6 @@ game_start:
   beq :+
   lda cfg+G+PG::demolen*2
   sta demot
-  lda #52
-  sta democ
   stz dpad
   stz ai_t
   stz ai_t+2
@@ -2125,6 +2162,7 @@ main:
   pla
   jsr load_table
   jsr new_ball
+  stz drained           ; it could fall in the same frame
   jsr draw
   jsr fade_in
   jsr tour
@@ -2153,10 +2191,13 @@ lost:                   ; the last ball went down
   jmp main
 @gone:
   stz saved
+  stz xgot
+  dec balls             ; it is seen at once
+  lda #1
+  sta hudd
+  sta mult
   lda #3
   jsr sfx
-  lda #1
-  sta mult
   lda #70
   sta t7x
 : jsr camera
@@ -2166,10 +2207,8 @@ lost:                   ; the last ball went down
   jsr demo_chk
   dec t7x
   bne :-
-  dec balls
+  lda balls
   beq @over
-  lda #1
-  sta hudd
   jsr new_ball
   jmp main
 @over:
@@ -2329,16 +2368,10 @@ autoplay:
   cmp #2
   bne @fl
   lda charge
-  cmp democ
-  bcs :+
+  cmp #63               ; always with all the strength
+  bcs @fl
   lda #$8000
   sta t9
-  bra @fl
-: jsr rand
-  and #15
-  clc
-  adc #46
-  sta democ
 @fl:
   ldx #0
 @b: lda b_on,x
@@ -2437,7 +2470,7 @@ controls:
   lda mbt
   and #$0300
   beq @up
-: lda #8
+: lda cfg+G+PG::sflip*2
   jsr sfx
 @up:
   ldx #0                ; how long they have been up
@@ -2526,7 +2559,7 @@ plunger:                ; hold and let go
   adc t0
   adc #112
   tay
-  lda cfg+G+PG::launch*2
+  lda tb_la
   jsr mulu
   lsr
   eor #$FFFF
@@ -2537,7 +2570,7 @@ plunger:                ; hold and let go
   sta b_on
   sta msgt
   sta inlane
-  lda #6
+  lda cfg+G+PG::slaunch*2
   jmp sfx
 @hold:
   lda charge
@@ -2548,6 +2581,7 @@ plunger:                ; hold and let go
 @x: rts
 
 after:                  ; once per frame: holes, balls that fall, trapped balls
+  stz fell
   stz nballs
   stz focus
   ldx #0
@@ -2579,7 +2613,7 @@ after:                  ; once per frame: holes, balls that fall, trapped balls
   lda #$0380
   jsr smul
   sta b_vy,x
-  lda #6
+  lda cfg+G+PG::slaunch*2
   jsr sfxx
   jmp @cam
 @roll:
@@ -2593,6 +2627,7 @@ after:                  ; once per frame: holes, balls that fall, trapped balls
   bcc :+
   stz b_on,x            ; it fell
   dec nballs
+  inc fell
   jmp @n
 : lda frame
   and #15
@@ -2648,7 +2683,7 @@ after:                  ; once per frame: holes, balls that fall, trapped balls
   bcs :+
   cpx #0
   beq @cam
-: lda cfg+G+PG::launch*2
+: lda tb_la
   jsr rnd_launch
 @cam: stz b_t+0,x
 @cam2:
@@ -2671,6 +2706,11 @@ after:                  ; once per frame: holes, balls that fall, trapped balls
 : lda nballs
   bne :+
   inc drained
+  bra :++
+: lda fell              ; one of several: it does not cost a ball, and it says so
+  beq :+
+  lda #28
+  jsr message
 : lda b_on              ; the first ball must be the one that waits
   bne @ok
   lda b_on+2
@@ -2697,11 +2737,13 @@ after:                  ; once per frame: holes, balls that fall, trapped balls
   lda sch
   cmp exnext
   bcc :+
-  lda exnext
-  clc
-  adc cfg+G+PG::extra*2
+  lda xgot              ; it waits for the next ball
+  bne :+
+  asl exnext            ; and every time it costs twice as much
+  bcc @xo
+  lda #$FFFF
   sta exnext
-  jsr extra
+@xo:   jsr extra
 : rts
 @fr: sta t0
   ldy cfg+G+PG::friction*2
