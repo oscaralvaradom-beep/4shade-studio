@@ -93,6 +93,7 @@ r_fw: .res 2
 r_fv: .res 2            ; how fast the front layer goes, 32 = as the room
 r_be: .res 8            ; strips of the background: row where each one ends (the last, 20) and how fast it goes
 r_bv: .res 8
+r_xf: .res 2            ; where the hero looks at the start
 hxf: .res 2             ; hero, 1/64 of pixel
 hyf: .res 2
 hx: .res 2
@@ -2645,7 +2646,7 @@ enter:                  ; room, hero at nxx,nxy looking at nxf
   iny
   inx
   inx
-  cpx #48
+  cpx #50
   bne :-
   ldx #0                ; the mask of where one can walk, 1 bit per square
   ldy r_mk
@@ -2926,7 +2927,11 @@ start_xy:               ; the place where the hero starts in a room
   iny
   lda [p0],y
   sta nxy
-  lda #2
+  tya
+  clc
+  adc #r_xf-r_y
+  tay
+  lda [p0],y
   sta nxf
   rts
 change:
