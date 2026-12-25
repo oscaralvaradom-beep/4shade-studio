@@ -55,6 +55,8 @@ V_MAP1  = $7800
   nending
   animpt                ; for each picture, its other frames or 0 (bank $81)
   attract               ; frames on the title before the demonstration, 0 = never
+  overrow               ; rows of the text of the two last screens. The texts bring their own spaces at the left
+  endrow
   g0                    ; from here on, of each kind of game
 .endenum
 G = CFG::g0*2

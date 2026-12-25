@@ -46,6 +46,10 @@
   sflip                 ; sounds: flippers, launch, bumper walls
   slaunch
   sbump
+  rectxt                ; the record on the title: its word and its last digit (0 = hidden)
+  recnum
+  msgrow                ; start of the row of the messages, and of the text of the demonstration
+  demorow
 .endenum
 
 NB = 3*2
@@ -1235,13 +1239,13 @@ message:                ; A = text, for two seconds
   phx
   phy
   pha
-  ldx #64
+  ldx cfg+G+PG::msgrow*2
   jsr bar
-  ldx #64
+  ldx cfg+G+PG::msgrow*2
   ply
   lda cfg+G+PG::msgat*2
   sta t0
-  jsr txt_center
+  jsr txt_str
   lda #110
   sta msgt
   lda #$FFFF
@@ -1285,8 +1289,14 @@ hud:                    ; writes the scoreboard again if something changed
   lda hpos
   cmp #64
   bcc :+
-  lda msgt              ; the second row is busy with a message
-  bne @l
+  lda msgt              ; the second row is busy with a message, or with the bar
+  beq :+
+  lda cfg+G+PG::msgrow*2
+  cmp #64
+  beq @l
+  lda cfg+G+PG::gpos*2
+  cmp #1
+  beq @l
 : tyx
   jsr (hudt-2,x)
   bra @l
@@ -1364,7 +1374,11 @@ info:                   ; the second row and the place of the bar, after a messa
   stz msgt
   lda #$FFFF
   sta glast
-  ldx #64
+  ldx cfg+G+PG::msgrow*2
+  cpx #64
+  beq :+
+  jsr row_clear
+: ldx #64
   jsr bar
   lda cfg+G+PG::gpos*2
   cmp #2
@@ -1975,45 +1989,37 @@ want: .res 4
 
 ; ---------- the game ----------
 game_init: rts
-game_name:              ; the record under the title
+game_name:              ; the record on the title: where the editor says
+  lda cfg+G+PG::recnum*2
+  beq @x
   jsr hi_read
   lda hil
   ora hih
-  beq :+
+  beq @x
   lda #$2C00
   sta t0
-  lda cfg+CFG::titlerow*2
-  clc
-  adc #4*64
-  pha
-  adc #16
-  tax
+  ldx cfg+G+PG::rectxt*2
   ldy #23
   jsr txt_str
-  pla
-  clc
-  adc #48
-  tax
-  pha
+  ldx cfg+G+PG::recnum*2 ; its last digit
   lda #0
   ldy #1
   jsr txt_num
-  pla
+  lda cfg+G+PG::recnum*2
   dec
   dec
   tax
-  pha
   lda hil
   ldy #4
   jsr txt_num
-  pla
+  lda cfg+G+PG::recnum*2
   sec
-  sbc #8
+  sbc #10
   tax
   lda hih
   ldy #4
   jsr txt_num
-: rts
+@x: rts
 save_ok: lda #0         ; a pinball has no saved game, only its record
   rts
 hi_read:
@@ -2339,13 +2345,13 @@ demo_chk:               ; does not come back if somebody did
   beq @on
   cmp #44
   bne @x
-  ldx #5*64
+  ldx cfg+G+PG::demorow*2
   jmp row_clear
 @on: lda #$2400
   sta t0
-  ldx #5*64
-  ldy #0
-  jmp txt_center
+  ldx cfg+G+PG::demorow*2
+  ldy #29
+  jmp txt_str
 @x: rts
 @go: stz demo
   lda #0

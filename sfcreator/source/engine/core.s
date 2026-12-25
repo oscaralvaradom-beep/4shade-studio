@@ -1262,8 +1262,11 @@ pic_load:              ; A = picture. The screen must be off
   ldx #$0015            ; empty maps. By columns there is a layer in front, whose last tile is empty
   ldy #0
   lda pic_mode
-  beq @maps
-  ldy #V_BG+1023*16
+  bne :+
+  lda pic_h             ; a tall one uses every tile, but it also fills its whole map
+  cmp #32
+  bcs @maps
+: ldy #V_BG+1023*16
   sty $2116
   ldx #16
 : stz $2118
@@ -1271,6 +1274,9 @@ pic_load:              ; A = picture. The screen must be off
   bne :-
   ldx #$0017
   ldy #1023
+  lda pic_mode
+  bne @maps
+  ldx #$0015
 @maps:
   stx tmain
   sty t0
@@ -1496,6 +1502,7 @@ sel: .res 2
 curtxt: .res 2
 inj: .res 2             ; a touch from outside (the editor): 1 use, 2 look
 injy: .res 2            ; its height
+trow: .res 2
 .export inj,injy
 .segment "CODE"
 .import save_ok
@@ -1525,7 +1532,7 @@ title:
   and #32
   bne :+
   ldy #0
-  jsr txt_center
+  jsr txt_str
   bra @key
 : jsr row_clear
   bra @key
@@ -1538,7 +1545,7 @@ title:
 : sta t0
   ldy #2
   ldx cfg+CFG::titlerow*2
-  jsr txt_center
+  jsr txt_str
   ldy sel
   lda cfg+CFG::txtpal*2
   cpy #1
@@ -1550,7 +1557,7 @@ title:
   clc
   adc #128
   tax
-  jsr txt_center
+  jsr txt_str
   lda padn
   and #$2C00
   bne @tog
@@ -1620,7 +1627,7 @@ pressed:               ; any button?
   and #$0100
 : rts
 
-over_or_end:           ; A = picture, Y = song, X = text
+over_or_end:           ; A = picture, Y = song, X = text, trow = its row
   phx
   phy
   jsr whole_pic
@@ -1631,10 +1638,10 @@ over_or_end:           ; A = picture, Y = song, X = text
   jsr fade_in
 @p: lda cfg+CFG::txtpal*2
   sta t0
-  ldx #20*64
+  ldx trow
   jsr row3
   ldy curtxt
-  ldx #20*64+4
+  ldx trow
   jsr txt_str
   lda #40
   sta t7
@@ -1651,8 +1658,11 @@ row3:
   jsr row_clear
   jsr row_clear
   jsr row_clear
+  jsr row_clear
   jmp row_clear
 gameover:
+  lda cfg+CFG::overrow*2
+  sta trow
   lda cfg+CFG::overpic*2
   ldy cfg+CFG::musover*2
   ldx #3
@@ -1660,6 +1670,8 @@ gameover:
   jsr fade_out
   jmp title
 ending:
+  lda cfg+CFG::endrow*2
+  sta trow
   lda cfg+CFG::endpic*2
   ldy cfg+CFG::musend*2
   ldx #8
@@ -1670,12 +1682,12 @@ ending:
   sbc #8
   cmp cfg+CFG::nending*2
   bcs :+
-  ldx #20*64
+  ldx trow
   jsr row3
   lda cfg+CFG::txtpal*2
   sta t0
   ldy curtxt
-  ldx #20*64+4
+  ldx trow
   jsr txt_str
   jsr waitkey
   bra :-
