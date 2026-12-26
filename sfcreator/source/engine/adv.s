@@ -734,6 +734,16 @@ sprite:                 ; A = number of the sprite, t0,t1 = where
   tay
   jmp emit_frame
 draw:
+  lda hx                ; circles close on the hero
+  sec
+  sbc camx
+  sta irx
+  lda hy
+  sec
+  sbc #30
+  bpl :+
+  lda #0
+: sta iry
   jsr oam_begin
   stz s_fl
   lda #$1000
@@ -1157,10 +1167,95 @@ depth:                  ; where each strip and the front layer are for this plac
   dex
   dex
   bpl :-
+  ldx #6                ; (for the waves too)
+: lda bandx,x
+  sta fxbx,x
+  dex
+  dex
+  bpl :-
   lda r_fv
   jsr mulv
   sta bg2x
   rts
+fx_room:                ; what the effects of the screen need to know of this room
+  ldx #6
+: lda r_be,x
+  asl
+  asl
+  asl
+  sta fxbe,x
+  dex
+  dex
+  bpl :-
+  lda #160
+  sta wve
+  lda r_w
+  sec
+  sbc #257
+  bcs :+                ; one of just a screen comes in on the other side: its columns -1 and 32
+  ldx #V_MAP1
+  ldy #V_MAP1+$41F
+  jsr @col
+  ldx #V_MAP1+31
+  ldy #V_MAP1+$400
+  jmp @col
+: inc
+  sta wvm
+  rts
+@col: A8
+  lda #$81
+  sta $2115
+  A16
+  lda #20
+  sta t7
+@c: stx $2116
+  lda $2139             ; (the first reading only prepares it)
+  lda $2139
+  sty $2116
+  sta $2118
+  txa
+  clc
+  adc #32
+  tax
+  tya
+  clc
+  adc #32
+  tay
+  dec t7
+  bne @c
+  A8
+  lda #$80
+  sta $2115
+  A16
+  rts
+a_tint: jsr getw        ; the screen takes a colour, little by little
+  pha
+  jsr getb
+  pha
+  jsr getb
+  tay
+  plx
+  pla
+  jmp fx_tint
+a_wave: jsr getb        ; the background waves, or no longer
+  pha
+  jsr getb
+  xba
+  ora 1,s
+  sta wvt
+  jsr getw
+  sta wvf
+  jsr getb
+  A8
+  sta trk+1
+  A16
+  pla
+  bne :+
+  stz wvn
+  jmp hdt_make
+: lda #$A000
+  sta wvz
+  jmp fx_wave0
 mulv:                   ; camx * A / 32. Keeps X
   cmp #32
   bne :+
@@ -2003,7 +2098,7 @@ script:                 ; runs the actions at pc
   lda #$FFFF
   sta hotl
   rts
-acts: .word 0,a_text,a_say,a_give,a_take,a_on,a_off,a_goto,a_show,a_hide,a_sfx,a_mus,a_wait,a_win,a_lose,a_ask,a_jump,a_walk,a_face,a_pose,a_narr,a_shake,a_flash,a_scene
+acts: .word 0,a_text,a_say,a_give,a_take,a_on,a_off,a_goto,a_show,a_hide,a_sfx,a_mus,a_wait,a_win,a_lose,a_ask,a_jump,a_walk,a_face,a_pose,a_narr,a_shake,a_flash,a_scene,a_tint,a_wave
 a_text: jsr getw        ; the hero talks
   sta sayt
   lda #1
@@ -2819,6 +2914,7 @@ room_on:                ; puts the room on the screen, still dark
   inx
   cmp #20
   bcc @b
+  jsr fx_room
   jmp panel
 entered:
   lda nxx

@@ -58,6 +58,7 @@ V_MAP1  = $7800
   overrow               ; rows of the text of the two last screens. The texts bring their own spaces at the left
   endrow
   digpt                 ; recorded songs (bank $81): for each song its record, or 0. Record: volume and speed, if it goes round, and pieces: address, bank, blocks of 9 bytes; 0
+  fxpt                  ; effects of each picture (bank $81), 8 words each
   g0                    ; from here on, of each kind of game
 .endenum
 G = CFG::g0*2
@@ -80,4 +81,5 @@ G = CFG::g0*2
 .global cfg,lv,bright,hdman,pnh,hdt,hdt2,hdt3,lnn,lnh,lnv0,lnv1,hdn,hdv,bandx,pic_send,pic_tab,bg1x,bg1y,bg2x,bg2y,shake,flash,curmus,mouse,mdx,mdy,mbt,pic_w,pic_h,fixcol,tmain
 .global wait,sfx,music,rand,smul,mulu,atan,sintab,dq_add,dma_vram,txt_put,txt_clear,txt_num,txt_str,txt_center,txt_find,txt_adr,show_scene,row_clear,mark
 .global fade_in,fade_out,oam_begin,oam_end,emit_frame,load_level,pic_load,pic_strip,screen_off,save_sum,do_pause,title,gameover,ending,obj_reset
+.global fx_load,fx_step,fx_nmi,fx_m7,fx_tint,trh,irx,iry,wvt,wvn,wve,wvm,wbs,fxbe,fxbx,skp,shofs,fx_wave0,pic_mode,palup,trk,wvf,wvz
 .global game_start,game_init,game_name,demo,an_top,pressed
