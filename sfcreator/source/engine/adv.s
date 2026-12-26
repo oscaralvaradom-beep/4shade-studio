@@ -2003,7 +2003,7 @@ script:                 ; runs the actions at pc
   lda #$FFFF
   sta hotl
   rts
-acts: .word 0,a_text,a_say,a_give,a_take,a_on,a_off,a_goto,a_show,a_hide,a_sfx,a_mus,a_wait,a_win,a_lose,a_ask,a_jump,a_walk,a_face,a_pose,a_narr,a_shake,a_flash
+acts: .word 0,a_text,a_say,a_give,a_take,a_on,a_off,a_goto,a_show,a_hide,a_sfx,a_mus,a_wait,a_win,a_lose,a_ask,a_jump,a_walk,a_face,a_pose,a_narr,a_shake,a_flash,a_scene
 a_text: jsr getw        ; the hero talks
   sta sayt
   lda #1
@@ -2077,6 +2077,56 @@ a_goto: jsr getb
   jsr getb
   sta nxf
   rts
+a_scene: jsr getb        ; a scene in the middle of the story, and back to the room
+  pha
+  jsr fade_out
+  pla
+  ldx p1
+  phx
+  ldx p1+2
+  phx
+  ldx curmus
+  phx
+  jsr show_scene
+  pla
+  sta t9
+  pla
+  sta p1+2
+  pla
+  sta p1
+  ldy pc                ; if another scene, another room or the end comes next, straight to it
+  lda [p1],y
+  and #$00FF
+  cmp #23
+  beq @x
+  cmp #7
+  beq @x
+  cmp #13
+  beq @x
+  cmp #14
+  beq @x
+  lda p1
+  pha
+  lda p1+2
+  pha
+  lda t9
+  pha
+  lda hx
+  sta nxx
+  lda hy
+  sta nxy
+  lda face
+  sta nxf
+  jsr room_on
+  pla
+  jsr music
+  jsr draw
+  jsr fade_in
+  pla
+  sta p1+2
+  pla
+  sta p1
+@x: rts
 a_show: jsr hidn
   jmp clr_bit
 a_hide: jsr hidn
@@ -2627,6 +2677,9 @@ pan_l2: .byte 127,$22, 33,$22, 1,$24, 0
 
 ; ---------- rooms ----------
 enter:                  ; room, hero at nxx,nxy looking at nxf
+  jsr room_on
+  jmp entered
+room_on:                ; puts the room on the screen, still dark
   lda room
   jsr load_level
   jsr data
@@ -2766,7 +2819,8 @@ enter:                  ; room, hero at nxx,nxy looking at nxf
   inx
   cmp #20
   bcc @b
-  jsr panel
+  jmp panel
+entered:
   lda nxx
   sta sv_x
   lda nxy

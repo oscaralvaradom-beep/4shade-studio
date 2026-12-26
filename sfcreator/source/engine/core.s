@@ -175,7 +175,9 @@ start:
   lda cfg+CFG::boot*2
   beq :+
   jmp game_start
-: jmp title
+: lda #0                ; the logos, only on switching on
+  jsr scenes
+  jmp title
 
 ; ---------- interrupts ----------
 nmi: jml $800000+nmi2
@@ -1041,6 +1043,9 @@ fade_in:
   bne :-
   jmp wait
 fade_out:
+  lda bright
+  cmp #$0080            ; it is dark already
+  bcs @x
 : jsr wait
   lda frame
   and #1
@@ -1054,6 +1059,7 @@ fade_out:
   stz hdman
   jsr wait
   jmp wait
+@x: rts
 
 ; ---------- sprites ----------
 oam_begin:
@@ -1658,6 +1664,10 @@ title:
   jsr sfx
   jsr fade_out
   lda sel
+  bne :+
+  lda #2                ; a new game: its opening
+  jsr scenes
+: lda sel
   jmp game_start       ; A = 1: goes on with the saved game
 
 pressed:               ; any button?
@@ -1672,6 +1682,139 @@ pressed:               ; any button?
   lda mbt
   and #$0100
 : rts
+
+; ---------- scenes: a picture with words, for the logos, the opening and the story ----------
+.segment "BSS"
+scx: .res 2             ; its record
+scl: .res 2             ; place in the list
+scskip: .res 2          ; Start leaves all the list
+scn: .res 2             ; frames left
+sca: .res 2             ; where the letters go on, and their bank
+scb: .res 2
+scp: .res 2             ; where the next one is written, and the start of its row
+scr: .res 2
+scf: .res 2             ; all the rest at once
+.segment "CODE"
+scenes:                 ; A = 0 the logos, 2 the opening
+  clc
+  adc cfg+CFG::scnpt*2
+  tax
+  lda f:$810000,x
+  sta scl
+  stz scskip
+@l: ldx scl
+  lda f:$810000,x
+  bmi @x
+  inc scl
+  inc scl
+  jsr show_scene
+  lda scskip
+  beq @l
+@x: rts
+show_scene:             ; scene A. The screen comes dark and is left dark
+  asl
+  asl
+  asl
+  asl
+  clc
+  adc cfg+CFG::scnpt*2
+  clc
+  adc #4
+  sta scx
+  stz scskip
+  tax
+  lda f:$810000,x
+  jsr whole_pic
+  ldx scx
+  lda f:$810008,x
+  bmi :+                ; the song that was playing goes on
+  jsr music
+: ldx scx
+  lda f:$81000A,x
+  bne :+
+  jsr sc_text
+: jsr fade_in
+  ldx scx
+  lda f:$81000A,x
+  beq :+
+  jsr sc_type
+  lda scskip
+  bne @o
+: ldx scx
+  lda f:$810002,x
+  bne @t
+  jsr waitkey
+  bra @e
+@t: sta scn
+: jsr wait
+  jsr pressed
+  bne @e
+  dec scn
+  bne :-
+@e: lda padn
+  and #$1000
+  sta scskip
+@o: jmp fade_out
+sc_text:                ; all the words
+  lda f:$810004,x
+  bmi :+
+  tay
+  lda f:$810006,x
+  tax
+  lda cfg+CFG::txtpal*2
+  sta t0
+  jmp txt_str
+: rts
+sc_type:                ; letter by letter; a button writes the rest
+  lda f:$810004,x
+  bmi @x
+  tay
+  lda f:$810006,x
+  sta scp
+  sta scr
+  stz scf
+  jsr txt_adr
+  sty sca
+  lda p2+2
+  sta scb
+@c: stz p2
+  lda scb
+  sta p2+2
+  ldy sca
+  inc sca
+  lda [p2],y
+  and #$00FF
+  beq @x
+  cmp #$000A
+  bne :+
+  lda scr
+  clc
+  adc #64
+  sta scr
+  sta scp
+  bra @c
+: ldx scp
+  inc scp
+  inc scp
+  cmp #$0020
+  beq @c
+  clc
+  adc cfg+CFG::txtpal*2
+  jsr txt_put
+  lda scf
+  bne @c
+  jsr wait
+  jsr pressed
+  bne @f
+  jsr wait
+  jsr pressed
+  beq @c
+@f: inc scf
+  lda padn
+  and #$1000
+  sta scskip
+  beq @c
+@x: rts
 
 over_or_end:           ; A = picture, Y = song, X = text, trow = its row
   phx
