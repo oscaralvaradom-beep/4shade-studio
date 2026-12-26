@@ -57,6 +57,7 @@ V_MAP1  = $7800
   attract               ; frames on the title before the demonstration, 0 = never
   overrow               ; rows of the text of the two last screens. The texts bring their own spaces at the left
   endrow
+  digpt                 ; recorded songs (bank $81): for each song its record, or 0. Record: volume and speed, if it goes round, and pieces: address, bank, blocks of 9 bytes; 0
   g0                    ; from here on, of each kind of game
 .endenum
 G = CFG::g0*2
