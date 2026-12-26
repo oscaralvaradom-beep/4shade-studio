@@ -9,7 +9,7 @@ for k in eng:
     b = open(f'../engine/{k}.bin', 'rb').read(); roms[k] = {'head': base64.b64encode(b[0x7FB0:]).decode(), 'code': base64.b64encode(b[:0x7FB0].rstrip(b'\xff')).decode()}
 syms = {k: json.load(open(f'../engine/{k}.sym.json')) for k in eng}
 out = open('index.src.html', encoding='utf8').read()
-out = out.replace('/*CORE*/', '\n'.join(js(p) for p in ['snescpu.js', 'snesapu.js', 'snesemu.js', 'sounddrv.js', 'sound.js', 'core.js', 'art.js', 'demopin.js', 'demoadv.js']))
+out = out.replace('/*CORE*/', '\n'.join(js(p) for p in ['snescpu.js', 'snesapu.js', 'snesemu.js', 'sounddrv.js', 'sound.js', 'jpfont.js', 'lang.js', 'core.js', 'art.js', 'demopin.js', 'demoadv.js']))
 out = out.replace('/*ROM*/', 'window.SF_ROMS=' + json.dumps(roms) + ';window.SF_SYMS=' + json.dumps(syms) + ';')
 out = out.replace('/*APP*/', '(function(){\n"use strict";\n' + '\n'.join(js(p) for p in sorted(glob.glob('app/*.js'))) + '\n})();')
 out = out.replace('/*ICON*/', 'data:image/png;base64,' + base64.b64encode(open('apple-touch-icon.png', 'rb').read()).decode())

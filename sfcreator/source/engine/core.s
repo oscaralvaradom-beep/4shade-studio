@@ -38,6 +38,17 @@ cfg: .res 256
 lv: .res 64
 bright: .res 2
 hdman: .res 2
+pnh: .res 2              ; rooms with a drawn panel: where it scrolls to, and its two lists for line 160
+hdt: .res 32
+hdn: .res 2              ; bytes of its entries over the panel, which strip each one is, and where the strips are
+hdv: .res 32
+bandx: .res 8
+hdt2: .res 8
+hdt3: .res 26            ; the same for the letters: the 16 lines of the words of the panel move on their own
+lnn: .res 2              ; lines above them, and where the layer is there and in the rest
+lnh: .res 2
+lnv0: .res 2
+lnv1: .res 2
 bg1x: .res 2
 bg1y: .res 2
 bg2x: .res 2
@@ -164,7 +175,9 @@ start:
   lda cfg+CFG::boot*2
   beq :+
   jmp game_start
-: jmp title
+: lda #0                ; the logos, only on switching on
+  jsr scenes
+  jmp title
 
 ; ---------- interrupts ----------
 nmi: jml $800000+nmi2
@@ -266,6 +279,40 @@ nmi2:
   lda #$7E
   jsr vcopy
 @notx:
+  lda lnh
+  sta hdt3+11
+  sta hdt3+16
+  lda lnv0
+  sta hdt3+13
+  lda lnv1
+  sta hdt3+18
+  A8
+  lda lnn
+  sta hdt3+10
+  eor #$FF
+  clc
+  adc #17
+  sta hdt3+15
+  A16
+  ldx hdn
+  beq @noh
+  lda pnh
+  sta hdt+1,x
+: dex
+  dex
+  dex
+  dex
+  dex
+  ldy hdv,x
+  lda bandx,y
+  clc
+  adc shofs
+  sta hdt+1,x
+  lda bg1y
+  sta hdt+3,x
+  txa
+  bne :-
+@noh:
   lda bg1x
   clc
   adc shofs
@@ -290,7 +337,8 @@ nmi2:
   sta $2112
   lda tmain
   sta $212C
-  ldx hdman            ; without a sky of its own the fixed colour is free for flashes
+  lda hdman            ; without a sky of its own the fixed colour is free for flashes
+  and #$60
   bne :+
   lda flash
   ora #$E0
@@ -889,8 +937,9 @@ txt_put:               ; A = character with its attributes, X = position (row*64
   inx
   inx
   rts
-txt_str:               ; Y = number of the text, X = position, t0 = attributes. $0A goes to the next line
+txt_adr:               ; Y = number of the text: Y = its address, p2 = its bank. Keeps X
   tya
+  asl
   asl
   clc
   adc cfg+CFG::textpt*2
@@ -899,7 +948,15 @@ txt_str:               ; Y = number of the text, X = position, t0 = attributes. 
   sta p2+2
   stz p2
   lda [p2],y
-  tay
+  pha
+  iny
+  iny
+  lda [p2],y
+  sta p2+2
+  ply
+  rts
+txt_str:               ; Y = number of the text, X = position, t0 = attributes. $0A goes to the next line
+  jsr txt_adr
 txt_find:              ; the same with Y = address
   stx t1
 @l: lda [p2],y
@@ -924,16 +981,7 @@ txt_find:              ; the same with Y = address
 txt_center:            ; Y = text, X = start of the row, t0 = attributes
   phx
   phy
-  tya
-  asl
-  clc
-  adc cfg+CFG::textpt*2
-  tay
-  lda cfg+CFG::textbk*2
-  sta p2+2
-  stz p2
-  lda [p2],y
-  tay
+  jsr txt_adr
   ldx #0
 : lda [p2],y
   and #$00FF
@@ -995,6 +1043,9 @@ fade_in:
   bne :-
   jmp wait
 fade_out:
+  lda bright
+  cmp #$0080            ; it is dark already
+  bcs @x
 : jsr wait
   lda frame
   and #1
@@ -1008,6 +1059,7 @@ fade_out:
   stz hdman
   jsr wait
   jmp wait
+@x: rts
 
 ; ---------- sprites ----------
 oam_begin:
@@ -1262,8 +1314,11 @@ pic_load:              ; A = picture. The screen must be off
   ldx #$0015            ; empty maps. By columns there is a layer in front, whose last tile is empty
   ldy #0
   lda pic_mode
-  beq @maps
-  ldy #V_BG+1023*16
+  bne :+
+  lda pic_h             ; a tall one uses every tile, but it also fills its whole map
+  cmp #32
+  bcs @maps
+: ldy #V_BG+1023*16
   sty $2116
   ldx #16
 : stz $2118
@@ -1271,6 +1326,9 @@ pic_load:              ; A = picture. The screen must be off
   bne :-
   ldx #$0017
   ldy #1023
+  lda pic_mode
+  bne @maps
+  ldx #$0015
 @maps:
   stx tmain
   sty t0
@@ -1340,7 +1398,7 @@ pic_strip:
   tax
   lda #1024
   ldy #$80
-  jsr @send
+  jsr pic_send
   lda p0
   clc
   adc #1024
@@ -1357,7 +1415,7 @@ pic_strip:
   tax
   lda #64
   ldy #$80
-  bra @send
+  bra pic_send
 @col:
   lda t8               ; column: 20 tiles at column mod 40
 : cmp #40
@@ -1378,7 +1436,7 @@ pic_strip:
   tax
   lda #640
   ldy #$80
-  jsr @send
+  jsr pic_send
   lda p0
   clc
   adc #640
@@ -1396,7 +1454,7 @@ pic_strip:
   tax
 : lda #40
   ldy #$81
-@send:
+pic_send:
   phx
   ldx bright
   cpx #$80
@@ -1496,6 +1554,7 @@ sel: .res 2
 curtxt: .res 2
 inj: .res 2             ; a touch from outside (the editor): 1 use, 2 look
 injy: .res 2            ; its height
+trow: .res 2
 .export inj,injy
 .segment "CODE"
 .import save_ok
@@ -1525,7 +1584,7 @@ title:
   and #32
   bne :+
   ldy #0
-  jsr txt_center
+  jsr txt_str
   bra @key
 : jsr row_clear
   bra @key
@@ -1538,7 +1597,7 @@ title:
 : sta t0
   ldy #2
   ldx cfg+CFG::titlerow*2
-  jsr txt_center
+  jsr txt_str
   ldy sel
   lda cfg+CFG::txtpal*2
   cpy #1
@@ -1550,7 +1609,7 @@ title:
   clc
   adc #128
   tax
-  jsr txt_center
+  jsr txt_str
   lda padn
   and #$2C00
   bne @tog
@@ -1605,6 +1664,10 @@ title:
   jsr sfx
   jsr fade_out
   lda sel
+  bne :+
+  lda #2                ; a new game: its opening
+  jsr scenes
+: lda sel
   jmp game_start       ; A = 1: goes on with the saved game
 
 pressed:               ; any button?
@@ -1620,7 +1683,140 @@ pressed:               ; any button?
   and #$0100
 : rts
 
-over_or_end:           ; A = picture, Y = song, X = text
+; ---------- scenes: a picture with words, for the logos, the opening and the story ----------
+.segment "BSS"
+scx: .res 2             ; its record
+scl: .res 2             ; place in the list
+scskip: .res 2          ; Start leaves all the list
+scn: .res 2             ; frames left
+sca: .res 2             ; where the letters go on, and their bank
+scb: .res 2
+scp: .res 2             ; where the next one is written, and the start of its row
+scr: .res 2
+scf: .res 2             ; all the rest at once
+.segment "CODE"
+scenes:                 ; A = 0 the logos, 2 the opening
+  clc
+  adc cfg+CFG::scnpt*2
+  tax
+  lda f:$810000,x
+  sta scl
+  stz scskip
+@l: ldx scl
+  lda f:$810000,x
+  bmi @x
+  inc scl
+  inc scl
+  jsr show_scene
+  lda scskip
+  beq @l
+@x: rts
+show_scene:             ; scene A. The screen comes dark and is left dark
+  asl
+  asl
+  asl
+  asl
+  clc
+  adc cfg+CFG::scnpt*2
+  clc
+  adc #4
+  sta scx
+  stz scskip
+  tax
+  lda f:$810000,x
+  jsr whole_pic
+  ldx scx
+  lda f:$810008,x
+  bmi :+                ; the song that was playing goes on
+  jsr music
+: ldx scx
+  lda f:$81000A,x
+  bne :+
+  jsr sc_text
+: jsr fade_in
+  ldx scx
+  lda f:$81000A,x
+  beq :+
+  jsr sc_type
+  lda scskip
+  bne @o
+: ldx scx
+  lda f:$810002,x
+  bne @t
+  jsr waitkey
+  bra @e
+@t: sta scn
+: jsr wait
+  jsr pressed
+  bne @e
+  dec scn
+  bne :-
+@e: lda padn
+  and #$1000
+  sta scskip
+@o: jmp fade_out
+sc_text:                ; all the words
+  lda f:$810004,x
+  bmi :+
+  tay
+  lda f:$810006,x
+  tax
+  lda cfg+CFG::txtpal*2
+  sta t0
+  jmp txt_str
+: rts
+sc_type:                ; letter by letter; a button writes the rest
+  lda f:$810004,x
+  bmi @x
+  tay
+  lda f:$810006,x
+  sta scp
+  sta scr
+  stz scf
+  jsr txt_adr
+  sty sca
+  lda p2+2
+  sta scb
+@c: stz p2
+  lda scb
+  sta p2+2
+  ldy sca
+  inc sca
+  lda [p2],y
+  and #$00FF
+  beq @x
+  cmp #$000A
+  bne :+
+  lda scr
+  clc
+  adc #64
+  sta scr
+  sta scp
+  bra @c
+: ldx scp
+  inc scp
+  inc scp
+  cmp #$0020
+  beq @c
+  clc
+  adc cfg+CFG::txtpal*2
+  jsr txt_put
+  lda scf
+  bne @c
+  jsr wait
+  jsr pressed
+  bne @f
+  jsr wait
+  jsr pressed
+  beq @c
+@f: inc scf
+  lda padn
+  and #$1000
+  sta scskip
+  beq @c
+@x: rts
+
+over_or_end:           ; A = picture, Y = song, X = text, trow = its row
   phx
   phy
   jsr whole_pic
@@ -1631,10 +1827,10 @@ over_or_end:           ; A = picture, Y = song, X = text
   jsr fade_in
 @p: lda cfg+CFG::txtpal*2
   sta t0
-  ldx #20*64
+  ldx trow
   jsr row3
   ldy curtxt
-  ldx #20*64+4
+  ldx trow
   jsr txt_str
   lda #40
   sta t7
@@ -1651,8 +1847,11 @@ row3:
   jsr row_clear
   jsr row_clear
   jsr row_clear
+  jsr row_clear
   jmp row_clear
 gameover:
+  lda cfg+CFG::overrow*2
+  sta trow
   lda cfg+CFG::overpic*2
   ldy cfg+CFG::musover*2
   ldx #3
@@ -1660,6 +1859,8 @@ gameover:
   jsr fade_out
   jmp title
 ending:
+  lda cfg+CFG::endrow*2
+  sta trow
   lda cfg+CFG::endpic*2
   ldy cfg+CFG::musend*2
   ldx #8
@@ -1670,12 +1871,12 @@ ending:
   sbc #8
   cmp cfg+CFG::nending*2
   bcs :+
-  ldx #20*64
+  ldx trow
   jsr row3
   lda cfg+CFG::txtpal*2
   sta t0
   ldy curtxt
-  ldx #20*64+4
+  ldx trow
   jsr txt_str
   jsr waitkey
   bra :-

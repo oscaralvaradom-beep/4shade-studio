@@ -8,7 +8,7 @@
   room0
   nitems
   items                 ; bank $81: name, description of each thing
-  hidini                ; bank $81: places hidden at the start, 128 bytes
+  hidini                ; bank $81: places hidden at the start, 256 bytes
   grules
   grulesb
   herocol
@@ -20,6 +20,22 @@
   height1
   height2
   height3
+  hidle                 ; how long each frame of the hero lasts: standing, walking, talking
+  hwalk
+  htalk
+  pnm                   ; drawn panel (0: none): its map, its drawings in two pieces, its colours
+  pnmb
+  pna
+  pnab
+  pnal
+  pnb
+  pnbb
+  pnbl
+  pnbd
+  pnc
+  pncb
+  lnal                  ; the words of the panel: 0 left, 1 middle, 2 right, and how many pixels lower
+  lnv
 .endenum
 MASK   = BIG            ; where one can walk: a byte per square of 8, 64 per row
 PAR    = BIG+$800       ; how each square was reached
@@ -56,7 +72,7 @@ face: .res 2            ; 0 right, 1 left, 2 front, 3 back
 flags: .res 64
 ninv: .res 2
 inv: .res 48
-hid: .res 128
+hid: .res 256            ; a bit per place, 32 in each of the 64 rooms
 st_e:
 STN = st_e-st_b
 r_w: .res 2             ; copy of the room's record
@@ -74,6 +90,10 @@ r_fb: .res 2
 r_fs: .res 2
 r_bl: .res 2
 r_fw: .res 2
+r_fv: .res 2            ; how fast the front layer goes, 32 = as the room
+r_be: .res 8            ; strips of the background: row where each one ends (the last, 20) and how fast it goes
+r_bv: .res 8
+r_xf: .res 2            ; where the hero looks at the start
 hxf: .res 2             ; hero, 1/64 of pixel
 hyf: .res 2
 hx: .res 2
@@ -87,7 +107,11 @@ wn: .res 2              ; frames to the next point, 0 = still
 wvx: .res 2
 wvy: .res 2
 pn: .res 2              ; points left
-hanim: .res 2
+pfill: .res 2            ; behind the letters of the panel, and how they are written
+pattr: .res 2
+hmode: .res 2            ; what the hero does, time in this frame, frame 0-3
+hcnt: .res 2
+hph: .res 2
 talk: .res 2            ; 0 nobody, 1 hero, 2 + place
 curx: .res 2            ; cursor on the screen
 cury: .res 2
@@ -106,7 +130,7 @@ ev_s: .res 2
 ev_i: .res 2
 pc: .res 2
 busy: .res 2
-cl: .res 2              ; first column loaded
+cl: .res 8              ; first column loaded, for each strip of the background
 invd: .res 2
 nxr: .res 2             ; next room + 1
 nxx: .res 2
@@ -646,8 +670,7 @@ walk_step:              ; one frame
   lda wn
   bne :+
   rts
-: inc hanim
-  lda hxf
+: lda hxf
   clc
   adc wvx
   sta hxf
@@ -979,47 +1002,50 @@ hero:
   sbc t2
   sta t0
   jmp emit_frame
-; frames: 0 side, 1-4 walking, 5 talking; 6 front, 7-8, 9 talking; 10 back, 11-12
+; 36 frames: 12 standing, 12 walking, 12 talking; each 4 from the side, 4 from the front, 4 from behind
 herofr:
   stz s_fl
   lda face
   cmp #1
   bne :+
   inc s_fl
-: lda hanim
-  lsr
-  lsr
-  lsr
-  sta t2
-  ldy face
+: ldy #0                ; what it does: 0 stands, 2 walks, 4 talks
   lda talk
   cmp #1
-  bne @w
-  lda frame
-  and #8
-  beq @w
-  lda frtalk,y
-  and #$00FF
-  rts
-@w: lda wn
-  bne @wk
-  lda fridle,y
-  and #$00FF
-  rts
-@wk: lda t2
-  cpy #2
-  bcs :+
+  bne :+
+  ldy #4
+  bra @m
+: lda wn
+  beq @m
+  ldy #2
+@m: cpy hmode
+  beq :+
+  sty hmode             ; something else: from its first frame
+  stz hcnt
+  stz hph
+  bra @f
+: inc hcnt
+  lda hcnt
+  cmp cfg+G+AG::hidle*2,y
+  bcc @f
+  stz hcnt
+  lda hph
+  inc
   and #3
-  inc
-  rts
-: and #1
-  clc
-  adc fridle,y
-  and #$00FF
-  inc
-  rts
-fridle: .byte 0,0,6,10,0
-frtalk: .byte 5,5,9,10,0
+  sta hph
+@f: lda hmode
+  asl
+  adc hmode             ; *6
+  asl
+  adc hph
+  ldy face
+  cpy #2
+  bcc :+
+  adc #3                ; carry is set: 4
+  cpy #3
+  bcc :+
+  adc #3
+: rts
 .segment "BSS"
 t1x: .res 2
 .segment "CODE"
@@ -1029,7 +1055,7 @@ slotpos:                ; square Y of the bag: t0,t1
   cmp #10
   bcc :+
   sbc #10
-  ldx #202
+  ldx #204
 : stx t1
   sta t2
   asl
@@ -1084,9 +1110,35 @@ camera:                 ; follows the hero; brings the new columns
   adc camx
   sta camx
 cam_x:
-  lda camx
-  sta bg1x
-  sta bg2x
+  jsr depth
+  ldx #0
+@b: phx
+  lda bandx,x
+  jsr colof
+  cmp cl,x
+  beq @n
+  bcc @u
+  sbc cl,x
+  cmp #5
+  bcc @n
+  lda cl,x              ; one more on the right
+  clc
+  adc #40
+  inc cl,x
+  bra @go
+@u: dec cl,x
+  lda cl,x
+@go: cmp pic_w
+  bcs @n
+  jsr band_col
+@n: plx
+  lda r_be,x
+  inx
+  inx
+  cmp #20
+  bcc @b
+  rts
+colof:                  ; first column that must be there with the layer at A
   lsr
   lsr
   lsr
@@ -1094,22 +1146,193 @@ cam_x:
   sbc #2
   bpl :+
   lda #0
-: cmp cl
-  bcc @u
-  sbc cl
-  cmp #5
-  bcc @x
-  lda cl                ; one more on the right
+: rts
+depth:                  ; where each strip and the front layer are for this place of the camera
+  lda camx
+  sta bg1x
+  ldx #6
+: lda r_bv,x
+  jsr mulv
+  sta bandx,x
+  dex
+  dex
+  bpl :-
+  lda r_fv
+  jsr mulv
+  sta bg2x
+  rts
+mulv:                   ; camx * A / 32. Keeps X
+  cmp #32
+  bne :+
+  lda camx
+  rts
+: xba
+  asl
+  sta t0
+  lda #0
+  ldy #7
+@l: asl
+  asl t0
+  bcc :+
+  adc camx
+  dec                   ; (the carry was set)
+: dey
+  bne @l
+  lsr
+  lsr
+  lsr
+  lsr
+  lsr
+  rts
+; column A of the picture, only the rows of strip X
+band_col:
+  sta t8
+  lda r_be,x
+  cpx #0
+  bne :+
+  stz t7
+  bra :++
+: ldy r_be-2,x
+  sty t7
+: sec
+  sbc t7
+  sta t6                ; rows
+  lda t8
+  asl
+  asl
   clc
-  adc #40
-  inc cl
-  bra @go
-@u: dec cl
-  lda cl
-@go: cmp pic_w
-  bcs @x
-  jmp pic_strip
-@x: rts
+  adc pic_tab
+  tax
+  lda f:$810000,x
+  pha
+  sta p0
+  lda f:$810002,x
+  sta p0+2
+  lda t7
+  asl
+  asl
+  asl
+  asl
+  asl
+  pha
+  clc
+  adc p0
+  sta p0
+  lda t8
+: cmp #40
+  bcc :+
+  sbc #40
+  bra :-
+: asl
+  asl
+  asl
+  asl
+  asl
+  asl
+  sta t9
+  asl
+  asl
+  adc t9                ; *320 words
+  adc #V_BG
+  sta t9
+  lda t7
+  asl
+  asl
+  asl
+  asl
+  adc t9
+  tax
+  lda t6
+  asl
+  asl
+  asl
+  asl
+  asl
+  ldy #$80
+  jsr pic_send
+  pla
+  sta t9                ; row * 32
+  lda t7
+  asl
+  adc #640
+  sta p0
+  pla
+  clc
+  adc p0
+  sta p0
+  lda t8
+  and #31
+  clc
+  adc #V_MAP1
+  adc t9
+  tax
+  lda t8
+  and #32
+  beq :+
+  txa
+  clc
+  adc #$400
+  tax
+: lda t6
+  asl
+  ldy #$81
+  jmp pic_send
+hdt_make:               ; the list of the first layer: the strips, and from line 160 on the panel
+  stz t0                ; line where it is
+  ldx #0
+  ldy #0                ; strip
+@b: lda r_be,y
+  asl
+  asl
+  asl
+  sec
+  sbc t0
+  sta t1                ; its lines, 127 at most each time
+@s: lda t1
+  cmp #128
+  bcc :+
+  lda #127
+: sta hdt,x             ; (the bytes after it are written in each blank)
+  tya
+  sta hdv,x
+  lda hdt,x
+  and #$00FF
+  eor #$FFFF
+  sec
+  adc t1
+  sta t1
+  txa
+  clc
+  adc #5
+  tax
+  lda t1
+  bne @s
+  lda r_be,y
+  asl
+  asl
+  asl
+  sta t0
+  iny
+  iny
+  cmp #160
+  bcc @b
+  lda #1
+  sta hdt,x
+  stz hdt+5,x           ; (and the end)
+  lda #$FFFF
+  sta hdt+3,x
+  stx hdn
+  A8
+  lda #$03
+  sta $4310
+  lda #$0D
+  sta $4311
+  lda #$7E
+  sta $4314
+  A16
+  lda #.loword(hdt)
+  sta $4312
+  rts
 
 ; ---------- cursor ----------
 cursor:
@@ -1390,8 +1613,23 @@ under:
 ; ---------- panel ----------
 PATTR = $0070           ; letters over the solid colour, behind the sprites
 panel:                  ; draws it whole
+  lda cfg+G+AG::pnm*2   ; over a drawn one the letters go in front. The answers to choose hide it
+  beq @pl
+  lda busy
+  cmp #2
+  beq @pl
+  stz pnh
+  stz pfill
+  lda #$2000
+  bra :+
+@pl: lda #256
+  sta pnh
+  lda #$0003
+  sta pfill
+  lda #PATTR
+: sta pattr
   ldx #20*64
-: lda #$0003
+: lda pfill
   phx
   jsr txt_put
   plx
@@ -1404,7 +1642,9 @@ panel:                  ; draws it whole
   cmp #2
   bne :+
   rts
-: ldy #0                ; squares
+: lda pfill
+  beq @e
+  ldy #0                ; squares
 @s: cpy #20
   bcs @e
   phy
@@ -1457,9 +1697,106 @@ sentence:               ; the line that says what will be done
   sta hotl
   lda held
   sta heldl
-line:
+line:                   ; writes it and says where the letters layer moves in those 16 lines
+  jsr line0
+  cpx #21*64+2
+  bcc :+
+  jsr wrap
+: lda #$FFFF
+  sta lnv0
+  sta lnv1
+  stz lnh
+  lda #8
+  sta lnn
+  lda busy
+  cmp #2
+  beq @x
+  cpx #21*64+2          ; two rows of words fill the place
+  bcs @x
+  txa
+  sec
+  sbc #20*64+2
+  beq @x
+  asl
+  asl                   ; its width
+  sta t0
+  lda #240
+  sec
+  sbc t0
+  ldx cfg+G+AG::lnal*2
+  beq @l
+  dex
+  bne :+
+  lsr
+: eor #$FFFF
+  inc
+  sta lnh
+@l: lda cfg+G+AG::lnv*2
+  beq @x
+  sta lnn
+  eor #$FFFF
+  sta lnv1
+  lda #7                ; above them, the empty row that comes after
+  sta lnv0
+@x: rts
+wrap:                   ; the word that does not fit goes whole to the row below. X = where the letters end
+  stx t9
+  ldx #20*64+62
+@l: lda f:TXTB,x
+  cmp pfill
+  beq @f
+  and #$00FF
+  cmp #$0020
+  beq @f
+  dex
+  dex
+  cpx #20*64+2
+  bne @l
+@x: ldx t9
+  rts
+@f: stx t8
+  txa
+  eor #$FFFF
+  clc
+  adc t9                ; bytes after the space
+  dec
+  cmp #63
+  bcs @x
+  sta t7
+  adc #21*64+2
+  sta t9                ; where they will end
+  ldy t7
+  beq @x
+@c: tya
+  clc
+  adc t8
+  tax
+  lda f:TXTB,x
+  pha
+  tya
+  clc
+  adc #21*64
+  tax
+  pla
+  sta f:TXTB,x
+  dey
+  dey
+  bne @c
+  ldx t8
+: lda pfill
+  sta f:TXTB,x
+  inx
+  inx
+  cpx #21*64+2
+  bne :-
   ldx #20*64
-: lda #$0003
+  jsr mark
+  ldx #21*64
+  jsr mark
+  bra @x
+line0:
+  ldx #20*64
+: lda pfill
   phx
   jsr txt_put
   plx
@@ -1468,11 +1805,12 @@ line:
   cpx #22*64            ; (a long one goes on below)
   bne :-
   ldx #20*64+2
-  lda #PATTR
+  lda pattr
   sta t0
   lda held
   beq @name
-  lda #PATTR|$0400
+  lda pattr
+  ora #$0400
   sta t0
   ldy #16
   jsr txt_str
@@ -1512,7 +1850,10 @@ line:
   dec
   jsr itemtx
   jmp txt_str
-@x: rts
+@x: lda held
+  bne :+
+  ldx #20*64+2
+: rts
 itemtx:                 ; name of thing A: number of the text in Y. Keeps X
   phx
   asl
@@ -1662,7 +2003,7 @@ script:                 ; runs the actions at pc
   lda #$FFFF
   sta hotl
   rts
-acts: .word 0,a_text,a_say,a_give,a_take,a_on,a_off,a_goto,a_show,a_hide,a_sfx,a_mus,a_wait,a_win,a_lose,a_ask,a_jump,a_walk,a_face,a_pose,a_narr,a_shake,a_flash
+acts: .word 0,a_text,a_say,a_give,a_take,a_on,a_off,a_goto,a_show,a_hide,a_sfx,a_mus,a_wait,a_win,a_lose,a_ask,a_jump,a_walk,a_face,a_pose,a_narr,a_shake,a_flash,a_scene
 a_text: jsr getw        ; the hero talks
   sta sayt
   lda #1
@@ -1691,7 +2032,14 @@ a_give: jsr getb
   inx
   inx
   stx ninv
-  lda #2
+  asl                   ; every thing has its own sound
+  asl
+  clc
+  adc cfg+G+AG::items*2
+  tax
+  lda f:$810002,x
+  xba
+  and #$00FF
   jmp sfx
 : pla
   rts
@@ -1729,6 +2077,56 @@ a_goto: jsr getb
   jsr getb
   sta nxf
   rts
+a_scene: jsr getb        ; a scene in the middle of the story, and back to the room
+  pha
+  jsr fade_out
+  pla
+  ldx p1
+  phx
+  ldx p1+2
+  phx
+  ldx curmus
+  phx
+  jsr show_scene
+  pla
+  sta t9
+  pla
+  sta p1+2
+  pla
+  sta p1
+  ldy pc                ; if another scene, another room or the end comes next, straight to it
+  lda [p1],y
+  and #$00FF
+  cmp #23
+  beq @x
+  cmp #7
+  beq @x
+  cmp #13
+  beq @x
+  cmp #14
+  beq @x
+  lda p1
+  pha
+  lda p1+2
+  pha
+  lda t9
+  pha
+  lda hx
+  sta nxx
+  lda hy
+  sta nxy
+  lda face
+  sta nxf
+  jsr room_on
+  pla
+  jsr music
+  jsr draw
+  jsr fade_in
+  pla
+  sta p1+2
+  pla
+  sta p1
+@x: rts
 a_show: jsr hidn
   jmp clr_bit
 a_hide: jsr hidn
@@ -1851,17 +2249,9 @@ say:
   lda #72
   sta sayy
 @go:
-  lda sayt              ; its address
-  asl
-  clc
-  adc cfg+CFG::textpt*2
-  tay
-  lda cfg+CFG::textbk*2
-  sta p2+2
-  stz p2
-  lda [p2],y
-  sta sayt
-  tay                   ; how many lines, how many letters
+  ldy sayt              ; its address
+  jsr txt_adr
+  sty sayt              ; how many lines, how many letters
   stz t3
   ldx #1
 : lda [p2],y
@@ -2195,8 +2585,101 @@ cursor2:                ; the cursor with the mouse only
 padx: .res 2
 .segment "CODE"
 
+; ---------- a drawn panel ----------
+; It is in the first layer, under the room, with its own drawings: from line 160 on, that layer looks at another part of
+; the memory and does not scroll. The last colours of the background are its own.
+pan_load:
+  lda #$FFFF
+  sta lnv0
+  sta lnv1
+  stz lnh
+  lda #8
+  sta lnn
+  A8
+  ldx #25
+: lda pan_l3,x
+  sta hdt3,x
+  dex
+  bpl :-
+  lda #$03
+  sta $4330
+  lda #$11
+  sta $4331
+  lda #$7E
+  sta $4334
+  A16
+  lda #.loword(hdt3)
+  sta $4332
+  jsr hdt_make
+  lda #$000A
+  sta hdman
+  lda cfg+G+AG::pnm*2
+  bne :+
+  rts
+: sta p0
+  lda cfg+G+AG::pnmb*2
+  sta p0+2
+  lda #512
+  ldy #V_MAP1+20*32
+  jsr dma_vram
+  ldy #V_MAP1+$400+20*32 ; at its right, nothing: that is what is seen behind the answers
+  sty $2116
+  ldx #256
+  lda #511
+: sta $2118
+  dex
+  bne :-
+  lda cfg+G+AG::pna*2
+  sta p0
+  lda cfg+G+AG::pnab*2
+  sta p0+2
+  lda cfg+G+AG::pnal*2
+  ldy #$7400
+  jsr dma_vram
+  lda cfg+G+AG::pnb*2
+  sta p0
+  lda cfg+G+AG::pnbb*2
+  sta p0+2
+  lda cfg+G+AG::pnbl*2
+  ldy cfg+G+AG::pnbd*2
+  jsr dma_vram
+  lda cfg+G+AG::pnc*2
+  sta $4302
+  lda #32
+  sta $4305
+  lda #$2200
+  sta $4300
+  A8
+  lda #112
+  sta $2121
+  lda cfg+G+AG::pncb*2
+  sta $4304
+  lda #1
+  sta $420B
+  ldx #6                ; where the drawings are: 160 lines as always, then the panel
+: lda pan_l2,x
+  sta hdt2,x
+  dex
+  bpl :-
+  stz $4320
+  lda #$0B
+  sta $4321
+  lda #$7E
+  sta $4324
+  A16
+  lda #.loword(hdt2)
+  sta $4322
+  lda #$000E
+  sta hdman
+  rts
+pan_l3: .byte 127,0,0,$FF,$FF, 33,0,0,$FF,$FF, 8,0,0,$FF,$FF, 8,0,0,$FF,$FF, 1,0,0,$FF,$FF, 0
+pan_l2: .byte 127,$22, 33,$22, 1,$24, 0
+
 ; ---------- rooms ----------
 enter:                  ; room, hero at nxx,nxy looking at nxf
+  jsr room_on
+  jmp entered
+room_on:                ; puts the room on the screen, still dark
   lda room
   jsr load_level
   jsr data
@@ -2208,7 +2691,7 @@ enter:                  ; room, hero at nxx,nxy looking at nxf
   iny
   inx
   inx
-  cpx #30
+  cpx #50
   bne :-
   ldx #0                ; the mask of where one can walk, 1 bit per square
   ldy r_mk
@@ -2287,6 +2770,7 @@ enter:                  ; room, hero at nxx,nxy looking at nxf
   cmp #20
   bne @fr
 @nof:
+  jsr pan_load
   lda nxx
   ldy nxy
   jsr put_hero
@@ -2311,30 +2795,32 @@ enter:                  ; room, hero at nxx,nxy looking at nxf
   sta t0
 : lda t0
   sta camx
-  sta bg1x
-  sta bg2x
   lda #$FFFF
   sta bg2y
-  lda t0
-  lsr
-  lsr
-  lsr
-  sec
-  sbc #2
-  bpl :+
-  lda #0
-: sta cl
-  sta t7
+  jsr depth
+  ldx #0
+@b: lda bandx,x
+  jsr colof
+  sta cl,x
+  sta t4
   lda #40
-  sta t6
-@c: lda t7
+  sta t5
+@c: lda t4
   cmp pic_w
   bcs :+
-  jsr pic_strip
-: inc t7
-  dec t6
+  phx
+  jsr band_col
+  plx
+: inc t4
+  dec t5
   bne @c
-  jsr panel
+  lda r_be,x
+  inx
+  inx
+  cmp #20
+  bcc @b
+  jmp panel
+entered:
   lda nxx
   sta sv_x
   lda nxy
@@ -2435,7 +2921,7 @@ game_start:             ; A = 1: goes on with the saved one
   inx
   iny
   iny
-  cpy #128
+  cpy #256
   bne :-
   lda cfg+G+AG::room0*2
   ldy cfg+CFG::boot*2
@@ -2487,7 +2973,11 @@ start_xy:               ; the place where the hero starts in a room
   iny
   lda [p0],y
   sta nxy
-  lda #2
+  tya
+  clc
+  adc #r_xf-r_y
+  tay
+  lda [p0],y
   sta nxf
   rts
 change:
@@ -2630,6 +3120,7 @@ act_lbag: and #$007F
   adc cfg+G+AG::items*2
   tax
   lda f:$810002,x
+  and #$00FF
   bra tell
 nothing: lda #19
 tell:                   ; the hero says text A
