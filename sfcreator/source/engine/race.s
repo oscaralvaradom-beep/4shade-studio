@@ -146,7 +146,7 @@ v_fl: .res MV
 v_x: .res MV
 v_y: .res MV
 hudc: .res 16           ; what the scoreboard shows
-.export r_x,r_y,r_a,r_s,r_l,r_n,place,over,track,r_z,camh,lives
+.export r_x,r_y,r_a,r_s,r_l,r_n,r_m,r_mat,sink,go,coins,tur,bst,left,won,place,over,track,r_z,camh,lives
 
 .segment "CODE"
 .include "m7tab.inc"
@@ -886,6 +886,13 @@ main:
   lda go
   beq :+
   jsr count
+: lda demo
+  beq :+
+  lda msgt
+  bne :+
+  lda #29
+  ldy #100
+  jsr message
 : jsr driver
   jsr rivals
   jsr camera
@@ -1048,21 +1055,26 @@ buttons:                ; u4 = what is pressed. In the demonstration and after t
   lda demo
   ora over
   beq @x
+  ldx #0
   jsr aim
   lda #$8000
   sta u4
   lda u0
   sec
   sbc r_a
-  bmi :+
-  cmp #$0280
+  ldy #$0100
+  cmp #$8000
+  bcc :+
+  eor #$FFFF
+  ldy #$0200
+: cmp #$0280
   bcc @x
-  lda #$8100
-  sta u4
-  rts
-: cmp #$FD80
-  bcs @x
-  lda #$8200
+  sty u3
+  cmp #$1000            ; a tight one: without the gas
+  bcs :+
+  lda #$8000
+  tsb u3
+: lda u3
   sta u4
 @x: rts
 
@@ -1081,8 +1093,7 @@ steer:                  ; lean goes little by little from -8 to 8
 @l: lda lean
   dec
   bpl @cc
-  inc
-  cmp #$FFF9
+  cmp #$FFF8            ; (already one less)
   bcc @t
   dec lean
   bra @t
