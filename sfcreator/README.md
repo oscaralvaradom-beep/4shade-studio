@@ -1,6 +1,6 @@
 # SFCreator
 
-Editor de juegos para Super Nintendo que exporta ROMs .sfc: pinball (mesas de una a tres pantallas) y point & click. Próximamente: plataformas, shmup, RPG/aventura y carreras Modo 7.
+Editor de juegos para Super Nintendo que exporta ROMs .sfc: pinball (mesas de una a tres pantallas), point & click y carreras y vuelo en modo 7. Próximamente: plataformas, shmup y RPG/aventura.
 
 Abrir: https://oscaralvaradom-beep.github.io/4shade-studio/sfcreator/
 

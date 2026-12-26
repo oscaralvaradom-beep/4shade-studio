@@ -60,6 +60,8 @@ YC = 192
 FOC = YC - 56
 H0 = 60
 NS = 5                  ; sizes of each drawing
+BK0 = 56                ; lists of 8 distances for each time it doubles, from 12 to 1024 dots
+BKN = 106
 MV = 24*2               ; things on the screen
 S_PLAYER = 0
 S_SHADOW = 1
@@ -139,12 +141,20 @@ demot: .res 2
 demon: .res 2
 otaken: .res 128        ; things already taken
 vn: .res 2
-v_d: .res MV            ; what is seen: distance, drawing, frame, mirrored, place
+v_nx: .res MV           ; what is seen: next one of its distance, drawing, frame, mirrored, place
 v_id: .res MV
 v_f: .res MV
 v_fl: .res MV
 v_x: .res MV
 v_y: .res MV
+ox: .res 128            ; the things of the track: place, drawing, kind, height, frames until it is looked at again
+oy: .res 128
+os: .res 128
+okd: .res 128
+oz: .res 128
+osk: .res 128
+bk: .res 256             ; things seen, by distance
+why: .res 2
 hudc: .res 16           ; what the scoreboard shows
 .export r_x,r_y,r_a,r_s,r_l,r_n,r_m,r_mat,sink,go,coins,tur,bst,left,won,place,over,track,r_z,camh,lives
 
@@ -552,6 +562,38 @@ load_track:             ; A = track
   inx
   cpx #52
   bne :-
+  ldx #0                ; the things, at hand
+  ldy tk+TK::objs*2
+@ob: txa
+  lsr
+  cmp tk+TK::nobj*2
+  bcs @oe
+  and #7
+  sta osk,x
+  lda [p0],y
+  sta ox,x
+  iny
+  iny
+  lda [p0],y
+  sta oy,x
+  iny
+  iny
+  lda [p0],y
+  sta os,x
+  iny
+  iny
+  lda [p0],y
+  sta okd,x
+  iny
+  iny
+  lda [p0],y
+  sta oz,x
+  iny
+  iny
+  inx
+  inx
+  bra @ob
+@oe:
   A8                    ; first the map and the squares of the floor, that share the same half of the memory
   stz $2115
   A16
@@ -881,9 +923,40 @@ again:
   pha
   jsr fade_in
   pla
+  stz lag
 main:
   jsr do_pause
-  lda go
+  jsr turn1
+  lda lag               ; it was late: another turn without drawing, so that time does not slow down
+  beq :+
+  stz lag
+  stz padn
+  lda pad
+  sta prevpad
+  lda demo
+  bne :+
+  jsr turn1
+: jsr camera
+  jsr things
+  jsr hud
+  lda demo
+  beq :+
+  jsr demo_chk
+: jsr wait
+  lda over
+  beq main
+  cmp #260
+  bcs raced
+  cmp #60
+  bcc main
+  jsr pressed
+  beq main
+  bra raced
+turn1:                  ; one turn of the game
+  lda over
+  beq :+
+  inc over
+: lda go
   beq :+
   jsr count
 : lda demo
@@ -895,30 +968,14 @@ main:
   jsr message
 : jsr driver
   jsr rivals
-  jsr camera
-  jsr things
-  jsr hud
   jsr clock
   lda msgt
   beq :+
   dec msgt
   bne :+
   jsr msg_off
-: lda demo
-  beq :+
-  jsr demo_chk
-: jsr wait
-  lda over
-  beq main
-  inc over
-  lda over
-  cmp #260
-  bcs @end
-  cmp #60
-  bcc main
-  jsr pressed
-  beq main
-@end:
+: rts
+raced:
   lda demo
   bne to_title
   jsr fade_out
@@ -1430,7 +1487,13 @@ sinking:                ; in the water: back to the road
 @x: rts
 
 route:                  ; laps, rings and the place
-  lda r_n
+  lda tk+TK::mode*2     ; in a race, every four frames is enough
+  bne :+
+  lda frame
+  and #3
+  beq :+
+  rts
+: lda r_n
   pha
   lda #4
   ldy tk+TK::mode*2
@@ -1558,10 +1621,10 @@ rivals:
 : lda go
   beq :+
   jmp @n
-: txa                   ; each one looks at the route every four frames
+: txa                   ; each one looks at the route every eight frames
   lsr
   eor frame
-  and #3
+  and #7
   bne @mv
   jsr aim
   lda u0
@@ -1746,8 +1809,31 @@ camera:
   sta ssi
   rts
 
+sorted:                 ; the thing in X, at the distance with logarithm A, into its list
+  lsr
+  lsr
+  lsr
+  lsr
+  lsr
+  and #$00FE
+  tay
+  lda bk,y
+  sta v_nx,x
+  txa
+  inc                   ; (0 = nothing)
+  sta bk,y
+  inx
+  inx
+  stx vn
+  rts
+
 things:                 ; everything standing on the floor, from near to far
   stz vn
+  ldx #BKN
+: stz bk+BK0,x
+  dex
+  dex
+  bpl :-
   ldx #2
 @r: lda r_on,x
   beq @rn
@@ -1792,56 +1878,50 @@ things:                 ; everything standing on the floor, from near to far
   beq :+
   jsr rings
 : ldx #0
-  ldy tk+TK::objs*2
-@o: txa
-  lsr
-  cmp tk+TK::nobj*2
-  bcs @oe
-  lda otaken,x
-  bne @on
-  phx
-  phy
-  lda [p0],y
-  sta u0
-  iny
-  iny
-  lda [p0],y
-  sta u1
-  iny
-  iny
-  lda [p0],y
-  sta u3
-  iny
-  iny
-  lda [p0],y
-  sta t9                ; kind
-  iny
-  iny
-  lda [p0],y
-  sta u2
-  stz u4
-  stz u5+0
-  stz t8
-  jsr place3
-  bcc :+
-  jsr take
-: ply
-  plx
+  lda tk+TK::nobj*2
+  beq @oe
+  asl
+  sta t9
+@o: dec osk,x           ; out of sight: it can wait
+  bmi @do
 @on: inx
   inx
-  tya
-  clc
-  adc #10
-  tay
-  bra @o
+  cpx t9
+  bcc @o
+  bra @oe
+@do: lda otaken,x
+  bne @on
+  phx
+  lda ox,x
+  sta u0
+  lda oy,x
+  sta u1
+  lda os,x
+  sta u3
+  lda oz,x
+  sta u2
+  stz u4
+  stz t8
+  jsr place3
+  plx
+  bcc :+
+  lda okd,x
+  sta t8
+  phx
+  jsr take
+  plx
+  lda tk+TK::nobj*2
+  asl
+  sta t9
+: lda why
+  sta osk,x
+  bra @on
 @oe:
   ldx vn                ; the player, always there
-  stz v_d,x
   lda #$FFFF
   sta v_id,x
-  inx
-  inx
-  stx vn
+  lda lh
+  jsr sorted
   jmp paint
 d64: lsr
   lsr
@@ -1908,17 +1988,26 @@ rings:                  ; the next three
 
 ; the thing u3 (frame u4, mirrored t8) at u0,u1 and height u2: into the list if it is seen. Carry set if it is on the player
 place3:
+  stz why
+  lda u1                ; from the player, the short way round
+  sec
+  sbc m7y
+  clc
+  adc #512
+  and #1023
+  sec
+  sbc #512
+  sta t1
   lda u0
   sec
   sbc m7x
-  jsr wrap
-  sta t0
-  lda u1
+  clc
+  adc #512
+  and #1023
   sec
-  sbc m7y
-  jsr wrap
-  sta t1
-  lda t0                ; how far ahead
+  sbc #512
+  sta t0
+              ; how far ahead
   jsr mulsin
   sta t2
   lda t1
@@ -1929,7 +2018,13 @@ place3:
   sta t2
   bmi :+
   cmp #1000
-  bcs @nn
+  bcc :++
+@far: lda #12           ; it takes a while to be seen from there
+  sta why
+  clc
+  rts
+: cmp #$FFFF-160
+  bcc @far
 : lda t0                ; and to the right
   jsr mulcos
   sta t3
@@ -1955,8 +2050,8 @@ place3:
   tax
   lda exptab,x
   sta t4                ; lines under the horizon
-  cmp #11
-  bcc @nn
+  cmp #14
+  bcc @far
   cmp #230
   bcc @in
 @nn: clc
@@ -1973,7 +2068,12 @@ place3:
   sta t3
   adc #48
   cmp #256+96
-  bcs @no
+  bcc :+
+  lda #3                ; at the sides
+  sta why
+@no: clc
+  rts
+:
   lda u2
   beq :+
   jsr scaled
@@ -2018,11 +2118,9 @@ place3:
   sta v_y,x
   lda u3
   sta v_id,x
+  lda t5
+  jsr sorted
   lda t2
-  sta v_d,x
-  inx
-  inx
-  stx vn
   clc                   ; near the player?
   adc #14
   cmp #28
@@ -2034,13 +2132,6 @@ place3:
   bcs @no
   sec
   rts
-@no: clc
-  rts
-wrap: and #1023
-  cmp #512
-  bcc :+
-  sbc #1024
-: rts
 scaled:                 ; signed A as it is seen at that distance
   cmp #0
   beq @x
@@ -2067,17 +2158,17 @@ scaled:                 ; signed A as it is seen at that distance
   inc
   rts
 
-take:                   ; the player is on thing X (in the stack): kind t9
-  lda t9
+take:                   ; the player is on thing X (in the stack): kind t8
+  lda t8
   beq @x
   cmp #1
   beq @solid
   lda sink
   ora over
   bne @x
-  lda t9
+  lda t8
   pha
-  lda 6,s               ; (its place in the list)
+  lda 5,s               ; (its place in the list)
   tax
   inc otaken,x
   pla
@@ -2118,33 +2209,23 @@ take:                   ; the player is on thing X (in the stack): kind t9
 paint:                  ; near ones first
   jsr oam_begin
   stz s_pr
-@l: ldx vn
-  beq @e
-  lda #$7FFF
-  sta u0
   ldy #0
-@s: dex
-  dex
-  lda v_d,x
-  sec
-  sbc u0
-  bvc :+
-  eor #$8000
-: bpl :+
-  lda v_d,x
-  sta u0
-  txy
-: txa
-  bne @s
-  lda u0
-  cmp #$7FFF
-  beq @e
-  lda #$7FFF
-  sta v_d,y
-  tyx
+@l: ldx bk+BK0,y
+  beq @n
+  phy
+: dex
+  phx
   jsr one
-  bra @l
-@e: jmp oam_end
+  plx
+  lda v_nx,x
+  tax
+  bne :-
+  ply
+@n: iny
+  iny
+  cpy #BKN+2
+  bne @l
+  jmp oam_end
 one:
   lda v_id,x
   bmi me

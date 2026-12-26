@@ -8,7 +8,7 @@ R.BRUSH = [0, 1, 2, 3, 7, 4]; R.PADS = { turbo: 5, jump: 8 };
 R.SPR = { car: 'Auto o nave', riv1: 'Rival 1', riv2: 'Rival 2', riv3: 'Rival 3', ring: 'Aro', shadow: 'Sombra' };
 R.KINDS = [[0, 'Solo adorno'], [1, 'Choca'], [2, 'Moneda'], [3, 'Da un turbo']];
 R.SIZES = [1, .72, .5, .33, .2];
-R.SET = [['vmax', 'Velocidad máxima', 230, 80, 400, 'km/h'], ['accel', 'Aceleración', 5, 1, 12], ['brake', 'Frenos', 6, 1, 12], ['turn', 'Volante', 6, 1, 10], ['grip', 'Agarre en curvas', 3, 1, 4], ['offroad', 'Cuánto frena el campo (%)', 50, 0, 80], ['boost', 'Fuerza del turbo', 6, 1, 12], ['turbos', 'Turbos al empezar', 3, 0, 5], ['lives', 'Intentos', 3, 1, 9], ['climb', 'Vuelo: subir y bajar', 5, 1, 10], ['zmax', 'Vuelo: altura máxima', 90, 30, 160]];
+R.SET = [['vmax', 'Velocidad máxima', 200, 80, 400, 'km/h'], ['accel', 'Aceleración', 5, 1, 12], ['brake', 'Frenos', 6, 1, 12], ['turn', 'Volante', 6, 1, 10], ['grip', 'Agarre en curvas', 3, 1, 4], ['offroad', 'Cuánto frena el campo (%)', 50, 0, 80], ['boost', 'Fuerza del turbo', 6, 1, 12], ['turbos', 'Turbos al empezar', 3, 0, 5], ['lives', 'Intentos', 3, 1, 9], ['climb', 'Vuelo: subir y bajar', 5, 1, 10], ['zmax', 'Vuelo: altura máxima', 90, 30, 160]];
 C.TEXTS.race = [[0, 'PRESIONA START'], [3, 'FIN DEL JUEGO'], [16, 'VUELTA'], [17, 'OTRA VUELTA'], [18, '¡YA!'], [19, 'META'], [20, 'TIEMPO'], [21, 'AROS'], [22, 'SE ACABO EL TIEMPO'], [23, 'ULTIMA VUELTA'], [24, 'GANASTE'], [25, 'NO ALCANZO']];
 C.PRSND = { car: 6, coin: 11, ring: 12, turbo: 13, water: 14, lap: 9 };
 
