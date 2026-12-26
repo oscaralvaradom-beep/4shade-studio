@@ -38,7 +38,9 @@ st_on: .res 2
 .segment "BSS"
 oam: .res 512
 oamhi: .res 32
-hit9: .res 128
+hit9: .res 130
+oamold: .res 2           ; how much of the list was in use
+lag: .res 2
 cfg: .res 256
 lv: .res 64
 bright: .res 2
@@ -78,6 +80,7 @@ curmus: .res 2
 prevpad: .res 2
 dyn: .res 6            ; the big moving drawing: pointer, bank, flag
 dynlast: .res 2
+dynv: .res 2            ; where it goes in video memory
 dqn: .res 2
 dq: .res 160           ; copies for the next blank: source, bank, bytes, address, step
 pic_w: .res 2
@@ -103,7 +106,7 @@ an_b: .res 2
 an_off: .res 2
 demo: .res 2           ; it plays by itself
 idle: .res 2
-.export oam,txtd
+.export oam,txtd,lag
 
 .segment "CODE"
 .a8
@@ -210,6 +213,7 @@ nmi2:
   .a16
   lda vready
   bne :+
+  inc lag               ; the frame was not ready in time
   jmp @done
 : stz $2102
   lda #$0400
@@ -230,7 +234,8 @@ nmi2:
   lda dyn+4
   beq :+
   stz dyn+4
-  stz $2116
+  lda dynv
+  sta $2116
   ldx dyn
   ldy #1024
   lda dyn+2
@@ -361,6 +366,7 @@ nmi2:
 : sta $2131
 : A16
   jsr fx_nmi
+  jsr game_nmi
 @done:
   A8
   lda bright
@@ -1239,10 +1245,10 @@ txt_num:               ; A = number, X = position of the last digit, Y = digits,
 oam_begin:
   stz oamx
   rts
-oam_end:               ; hides the rest and packs the extra bits
+oam_end:               ; hides what is not used any more and packs the extra bits
   ldx oamx
   lda #$F0F0
-: cpx #512
+: cpx oamold
   bcs :+
   sta oam,x
   inx
@@ -1250,7 +1256,15 @@ oam_end:               ; hides the rest and packs the extra bits
   inx
   inx
   bra :-
-: ldx #0
+: lda oamx
+  sta oamold
+  lsr
+  lsr
+  adc #3                ; (whole bytes of four)
+  and #$00FC
+  beq @x
+  sta t0
+  ldx #0
   ldy #0
   A8
 @l: lda hit9+3,x
@@ -1264,15 +1278,15 @@ oam_end:               ; hides the rest and packs the extra bits
   asl
   ora hit9,x
   sta oamhi,y
-  inx
-  inx
-  inx
-  inx
   iny
-  cpy #32
-  bne @l
+  inx
+  inx
+  inx
+  inx
+  cpx t0
+  bcc @l
   A16
-  rts
+@x: rts
 
 ; Y = sprite record, t0,t1 = position on screen, s_fr = frame, s_fl = mirrored
 emit_frame:
@@ -1319,6 +1333,65 @@ emit_frame:
   sta t5
   iny
   iny
+  asl
+  asl
+  adc oamx
+  cmp #513
+  bcs @slow
+  lda s_fl              ; whole on the screen and not mirrored: the short way
+  bne @slow
+  lda t1
+  dec
+  cmp #160
+  bcs @slow
+  lda t2
+  adc t0
+  cmp #241
+  bcs @slow
+  lda t0
+  bmi @slow
+  lda t1
+  dec
+  xba
+  ora t0
+  sta t6
+  lda oamx
+  tax
+  lsr
+  lsr
+  sta t7
+@f: lda [spr],y
+  clc
+  adc t6
+  sta oam,x
+  iny
+  iny
+  lda [spr],y
+  eor s_pr
+  sta oam+2,x
+  iny
+  iny
+  inx
+  inx
+  inx
+  inx
+  dec t5
+  bne @f
+  stx oamx
+  txa
+  lsr
+  lsr
+  tay
+  ldx t7
+  sty t7
+  lda #$0202
+: sta hit9,x
+  inx
+  inx
+  cpx t7
+  bcc :-
+  rts
+@slow:
   ldx oamx
 @l: cpx #512
   jcs @x
@@ -1421,6 +1494,8 @@ screen_off:
 obj_reset:
   lda #$FFFF
   sta dynlast
+  lda #512
+  sta oamold
   jsr oam_begin
   jmp oam_end
 pic_load:              ; A = picture. The screen must be off
@@ -1712,6 +1787,7 @@ whole_pic:             ; A = picture of one screen, with nothing else
   pha
   stz inj
   jsr screen_off
+  stz dynv
   jsr obj_reset
   jsr txt_clear
   pla

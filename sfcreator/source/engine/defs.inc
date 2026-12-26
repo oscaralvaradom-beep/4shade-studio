@@ -82,4 +82,6 @@ G = CFG::g0*2
 .global wait,sfx,music,rand,smul,mulu,atan,sintab,dq_add,dma_vram,txt_put,txt_clear,txt_num,txt_str,txt_center,txt_find,txt_adr,show_scene,row_clear,mark
 .global fade_in,fade_out,oam_begin,oam_end,emit_frame,load_level,pic_load,pic_strip,screen_off,save_sum,do_pause,title,gameover,ending,obj_reset
 .global fx_load,fx_step,fx_nmi,fx_m7,fx_tint,trh,irx,iry,wvt,wvn,wve,wvm,wbs,fxbe,fxbx,skp,shofs,fx_wave0,pic_mode,palup,trk,wvf,wvz
+.global game_nmi,dynv,an_n,hdn
 .global game_start,game_init,game_name,demo,an_top,pressed
+.global lag,prevpad
