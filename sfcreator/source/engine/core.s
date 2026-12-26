@@ -351,7 +351,7 @@ nmi2:
   sta $212C
   lda hdman            ; without a sky of its own the fixed colour is free for flashes
   and #$60
-  bne :+
+  bne :++
   lda flash
   ora #$E0
   sta $2132
@@ -359,13 +359,15 @@ nmi2:
   beq :+
   lda #$3F
 : sta $2131
-  A16
+: A16
+  jsr fx_nmi
 @done:
   A8
   lda bright
   sta $2100
   lda hdman
   ora st_hd
+  ora trh
   sta $420C
   A16
   stz vready
@@ -549,6 +551,7 @@ an_step:               ; changes the frame of the picture, as many rows per blan
 @x: rts
 
 wait:                  ; ends the frame: shows it and waits for the next one
+  jsr fx_step
   jsr an_step
   lda flash
   beq :+
@@ -1232,36 +1235,6 @@ txt_num:               ; A = number, X = position of the last digit, Y = digits,
   rts
 
 ; ---------- brightness ----------
-fade_in:
-  stz bright
-: jsr wait
-  lda frame
-  and #1
-  bne :-
-  inc bright
-  lda bright
-  cmp #15
-  bne :-
-  jmp wait
-fade_out:
-  lda bright
-  cmp #$0080            ; it is dark already
-  bcs @x
-: jsr wait
-  lda frame
-  and #1
-  bne :-
-  lda bright
-  beq :+
-  dec bright
-  bra :-
-: lda #$0080
-  sta bright
-  stz hdman
-  jsr wait
-  jmp wait
-@x: rts
-
 ; ---------- sprites ----------
 oam_begin:
   stz oamx
@@ -1452,6 +1425,7 @@ obj_reset:
   jmp oam_end
 pic_load:              ; A = picture. The screen must be off
   pha
+  pha
   jsr an_init
   pla
   asl
@@ -1551,10 +1525,14 @@ pic_load:              ; A = picture. The screen must be off
   stz bg1x
   lda #$FFFF
   sta bg1y
-  rts
+  pla
+  jmp fx_load
 set_grad:              ; sky of many colours, line by line: t8 = pointer, t9 = bank
   stz hdman
+  lda t8
+  sta skp
   lda t9
+  sta skp+2
   beq @no
   lda t8
   sta $4352
@@ -1747,7 +1725,7 @@ whole_pic:             ; A = picture of one screen, with nothing else
   lda t7
   cmp #28
   bne :-
-  rts
+  jmp fx_m7
 
 ; ---------- screens ----------
 .segment "BSS"
