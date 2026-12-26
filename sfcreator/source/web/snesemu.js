@@ -88,7 +88,7 @@ class SNES {
       this.line = y; if (y === 0) { this.vbl = false; this.late = false; this.nmiF = 0; this.hInit(); this.oTime = 0; }
       if (y === 225) { this.vbl = true; this.nmiF = 1; if (!(this.r21[0] & 128)) this.oa = (this.r21[2] | (this.r21[3] & 1) << 8) << 1; if (this.r42[0] & 128) u.nmi = true; } if (y === 227 && this.r42[0] & 1) this.joy = this.keys.slice();
       const im = this.r42[0] >> 4 & 3; if (im && (im === 1 || y === (this.r42[9] | (this.r42[10] & 1) << 8))) { const h = im & 1 ? (this.r42[7] | (this.r42[8] & 1) << 8) * 4 : 0; this.runTo(Math.min(h, 1090)); this.irqF = 1; u.irq = true; }
-      if (y > 0 && y < 225) { this.runTo(90); this.renderLine(y); } this.runTo(1104); if (y < 224) this.hRun(); this.runTo(1364); this.sync(); u.cyc -= 1364; this.lineC += 1364; while (u.cyc >= 1364 && y < 261) { /* long copy: lines go by */ y++; this.line = y; if (y === 225) { this.vbl = true; this.nmiF = 1; if (this.r42[0] & 128) u.nmi = true; } if (y === 227 && this.r42[0] & 1) this.joy = this.keys.slice(); if (y > 0 && y < 225) { this.renderLine(y); this.hRun(); } u.cyc -= 1364; this.lineC += 1364; }
+      if (y > 0 && y < 225) { this.runTo(90); this.renderLine(y); } this.runTo(1104); if (y < 224) this.hRun(); this.runTo(1364); this.sync(); u.cyc -= 1364; this.lineC += 1364; while (u.cyc >= 1364 && y < 261) { /* long copy: lines go by */ y++; this.line = y; if (y === 225) { this.vbl = true; this.nmiF = 1; if (this.r42[0] & 128) u.nmi = true; } if (y === 227 && this.r42[0] & 1) this.joy = this.keys.slice(); if (y > 0 && y < 225) { this.renderLine(y); const k = u.cyc; u.cyc = 1104; this.hRun(); u.cyc = k; } u.cyc -= 1364; this.lineC += 1364; }
     } this.frame++;
   }
   // ---- video ----

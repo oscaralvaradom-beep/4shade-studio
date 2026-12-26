@@ -1,5 +1,10 @@
 ; SFCreator: sound program for the SPC700. Music on voices 0-5, effects on 6 and 7. 60 ticks per second.
 ; Commands: port 1 = number, port 2 = kind (1 song, 3 effect, 4 pause, 5 go on), port 0 = counter, that is answered back.
+; A recorded song comes from the cartridge while it plays: kind 6-8 starts it (8, 12 or 16 thousand points per second; the number is its
+; volume). Its blocks of 9 bytes come some at a time, always a multiple of 4: with kind 9 three bytes for each number of port 0, and with
+; kind 10 by themselves, four bytes in each line of the screen (65 cycles) after a line that writes 255 to port 0. That takes no time
+; from the game. The numbers of port 0 go from 0 to 127. The blocks go round in the memory of the echo, that is off
+; meanwhile, and voice 0 plays them for ever. Port 3 answers how many blocks may come now. Timer 1 counts exactly what the voice has used.
 last = $00
 mon = $01        ; song playing
 mtick = $02
@@ -22,6 +27,21 @@ mlen = $16
 mloop = $17
 jump = $18
 vol = $19
+stm = $1a        ; recorded song: 0 none, 1 filling before it starts, 2 playing, 3 paused
+stg = $1b        ; blocks used in each count of timer 1
+flg = $1c        ; echo off: $20
+svol = $1d
+tac = $1e
+scnt = $1f
+rd = $a0         ; (2) block that is playing
+wr = $a2         ; (2) block that comes next
+wp = $a4         ; (2) and where it goes
+fcnt = $a6
+fln = $a7
+b0 = $a8
+b1 = $a9
+RING = 908       ; blocks
+RINGA = $e000
 c_pl = $20       ; every voice: 8 of each
 c_ph = $28
 c_wt = $30
@@ -60,6 +80,7 @@ ini:
   bra ini
 inid:
   mov $fa,#133
+  mov $fb,#32
   mov $f1,#1
   mov x,#18        ; the echo keeps its old length up to a quarter of a second: until then it must not write
 echw:
@@ -67,45 +88,100 @@ echw:
   beq echw
   dec x
   bne echw
-  mov p+1,#$e0     ; and what was in its memory would be heard
-  mov a,#0
-  mov y,#0
-ecl:
-  mov [p]+y,a
-  inc y
-  bne ecl
-  inc p+1
-  bne ecl
-  mov $f2,#$6c
-  mov $f3,#0
-  mov $f2,#$2c
-  mov $f3,#$1c
-  mov $f2,#$3c
-  mov $f3,#$1c
+  call !ecl
+  mov $f7,#0
   mov $f4,#0
 loop:
   mov a,$f4
+  cmp a,$f4        ; read while it was changing
+  bne loop
   cmp a,last
+  beq nocmd
+  cmp a,#$ff
   beq nocmd
   call !command
 nocmd:
+  mov a,stm
+  beq loop1
+  call !stpoll
+loop1:
   mov a,$fd
+  clrc
+  adc a,tac
+  mov tac,a
   beq loop
+  mov a,stm        ; with a recorded song the work goes right after its blocks, so that the console finds this program waiting
+  cmp a,#2
+  bne loop2
+  mov a,scnt
+  bne loop2
+  mov a,tac
+  cmp a,#2
+  bcc loop
+loop2:
+  call !tick
+  jmp !loop
+tick:
+  mov tac,#0
+  mov scnt,#0
   mov kon,#0
   mov a,paus
-  bne loop
+  beq tick1
+  ret
+tick1:
   call !music
   call !effects
   call !voices
+  mov a,stm
+  cmp a,#1
+  bne loop3
+  mov a,wr+1       ; enough of the song is here: it starts
+  bne stgo
+  mov a,wr
+  cmp a,#64
+  bcc loop3
+stgo:
   mov a,kon
-  beq loop
+  or a,#1
+  mov kon,a
+  call !stvol
+loop3:
+  mov a,kon
+  bne loop5
+  ret
+loop5:
   mov $f2,#$5c
   mov $f3,#0
   mov $f2,#$3d
   mov $f3,non
   mov $f2,#$4c
   mov $f3,kon
-  bra loop
+  mov a,stm
+  cmp a,#1
+  bne loop4
+  mov $f1,#3
+  mov stm,#2
+loop4:
+  ret
+ecl:               ; what was in the memory of the echo would be heard
+  mov p,#0
+  mov p+1,#$e0
+  mov a,#0
+  mov y,#0
+ecl1:
+  mov [p]+y,a
+  inc y
+  bne ecl1
+  inc p+1
+  bne ecl1
+  mov flg,#0
+  mov $f2,#$6c
+  mov $f3,#0
+  mov $f2,#$2c
+  mov $f3,#$1c
+  mov $f2,#$3c
+  mov $f3,#$1c
+  ret
 dspi:
   db $6c,$20, $2c,0, $3c,0, $0c,$60, $1c,$60, $0d,$30, $2d,0, $3d,0, $4d,$3f, $5d,>dir, $6d,$e0, $7d,4
   db $0f,$7f, $1f,0, $2f,0, $3f,0, $4f,0, $5f,0, $6f,0, $7f,0, $5c,$ff, $5c,0, $ff
@@ -116,8 +192,22 @@ command:
   mov tmp,y
   mov x,$f6
   mov $f4,a
+  cmp x,#9
+  bne nostr
+  jmp !stream
+nostr:
+  cmp x,#10
+  bne nofst
+  jmp !fast
+nofst:
   cmp x,#1
-  beq playsong
+  bne nosong
+  jmp !playsong
+nosong:
+  cmp x,#6
+  bcc nodig
+  jmp !digital
+nodig:
   cmp x,#3
   bne nosfx
   jmp !playsfx
@@ -125,22 +215,341 @@ nosfx:
   cmp x,#4
   bne nopau
   mov paus,#1
+  mov y,#$ff
+  mov a,stm
+  cmp a,#2
+  bne paun
+  dec y            ; the voice of the recorded song stays where it is
+paun:
   mov $f2,#$5c
-  mov $f3,#$ff
-  ret
+  mov $f3,y
+  cmp a,#2
+  bne cmdx
+  mov $f1,#1
+  mov $f7,#0
+  mov stm,#3
+  mov a,#0
+  jmp !stset
 nopau:
   cmp x,#5
   bne cmdx
   mov paus,#0
+  mov a,stm
+  cmp a,#3
+  bne cmdx
+  mov stm,#2
+  mov $f1,#3
+  jmp !stvol
 cmdx:
+  ret
+
+digital:           ; x = 6-8, tmp = volume
+  mov mon,#0
+  mov $f2,#$5c
+  mov $f3,#$3f
+  mov a,x
+  setc
+  sbc a,#4
+  mov stg,a
+  mov $f1,#1
+  mov flg,#$20
+  mov $f2,#$6c
+  mov $f3,#$20
+  mov $f2,#$2c
+  mov $f3,#0
+  mov $f2,#$3c
+  mov $f3,#0
+  mov a,tmp
+  mov y,!data+8
+  cmp y,#255
+  beq dig1
+  mul ya
+  mov a,y
+dig1:
+  mov svol,a
+  mov a,#0
+  mov rd,a
+  mov rd+1,a
+  mov wr,a
+  mov wr+1,a
+  mov wp,a
+  mov wp+1,#$e0
+  mov c_fx,a
+  mov c_du,a
+  mov stm,#1
+  call !stset
+  mov $f2,#4
+  mov $f3,#31      ; the last of the table of samples is the ring
+  mov $f2,#5
+  mov $f3,#0
+  mov $f2,#7
+  mov $f3,#$7f
+  ret
+stvol:             ; voice 0 at its volume and speed
+  mov a,svol
+stset:             ; a = volume; with 0 it stands still
+  mov $f2,#0
+  mov $f3,a
+  mov $f2,#1
+  mov $f3,a
+  mov $f2,#2
+  mov $f3,#0
+  mov $f2,#3
+  cmp a,#0
+  beq sts1
+  mov a,stg
+  asl a
+sts1:
+  mov $f3,a
+  ret
+
+stpoll:            ; where the voice goes, and how many blocks fit
+  mov a,stm
+  cmp a,#2
+  bne stp3
+  mov a,$fe
+  beq stp1
+  mov y,a
+  mov a,stg
+  mul ya
+  addw ya,rd
+  movw rd,ya
+  mov a,rd
+  setc
+  sbc a,#<RING
+  mov p,a
+  mov a,rd+1
+  sbc a,#>RING
+  bcc stp1
+  mov rd+1,a
+  mov a,p
+  mov rd,a
+stp1:
+  mov $f2,#$7c     ; the chip tells each time it comes to the end of the ring: that sets the count right
+  mov a,$f3
+  and a,#1
+  beq stp2
+  mov $f3,a
+  mov a,rd+1       ; not when the count is already past it
+  beq stp2
+  mov a,#0
+  mov rd,a
+  mov rd+1,a
+stp2:
+  mov a,stm
+stp3:
+  cmp a,#3
+  beq stp9
+  movw ya,rd       ; from the next one to the one that plays, with 13 between them
+  subw ya,wr
+  beq stp4
+  bpl stp5
+stp4:
+  movw p,ya
+  mov a,#<RING
+  mov y,#>RING
+  addw ya,p
+stp5:
+  movw p,ya
+  mov a,p
+  setc
+  sbc a,#13
+  mov p,a
+  mov a,p+1
+  sbc a,#0
+  bcc stp9
+  bne stp6
+  mov a,p
+  cmp a,#24
+  bcc stp7
+stp6:
+  mov p,#24
+stp7:
+  mov a,#<RING     ; and not beyond the end of the ring
+  mov y,#>RING
+  subw ya,wr
+  cmp y,#0
+  bne stp8
+  cmp a,p
+  bcs stp8
+  mov p,a
+stp8:
+  mov a,p
+  and a,#$fc
+  mov $f7,a
+  ret
+stp9:
+  mov $f7,#0
+  ret
+
+fast:              ; tmp blocks come by themselves
+  mov fcnt,tmp
+  mov a,$fd        ; there is time for the rest of the work until the screen begins
+  clrc
+  adc a,tac
+  mov tac,a
+  beq fas1
+  call !tick
+fas1:
+  movw ya,wp
+  movw p,ya
+  mov a,p
+  mov !fs0+1,a
+  mov a,p+1
+  mov !fs0+2,a
+  incw p
+  mov a,p
+  mov !fs1+1,a
+  mov a,p+1
+  mov !fs1+2,a
+  incw p
+  mov a,p
+  mov !fs2+1,a
+  mov a,p+1
+  mov !fs2+2,a
+  incw p
+  mov a,p
+  mov !fs3+1,a
+  mov a,p+1
+  mov !fs3+2,a
+  mov a,fcnt
+  mov y,#9
+  mul ya
+  lsr a
+  lsr a
+  mov fln,a
+  mov x,#3
+  mov y,#0
+  mov a,#$ff
+fas2:
+  cmp a,$f4
+  beq fas3
+  cmp a,$f4
+  beq fas3
+  dbnz y,fas2
+  dec x
+  bne fas2
+  mov last,$f4     ; it did not come
+  ret
+fas3:
+  mov y,#11        ; to the first quarter of the next line
+fas4:
+  dbnz y,fas4
+  mov y,#0
+  nop
+  nop
+fas5:              ; 65 cycles each time
+  mov a,$f4
+  mov x,$f5
+  mov b0,$f6
+  mov b1,$f7
+fs0:
+  mov !RINGA+y,a
+  mov a,x
+fs1:
+  mov !RINGA+y,a
+  mov a,b0
+fs2:
+  mov !RINGA+y,a
+  mov a,b1
+fs3:
+  mov !RINGA+y,a
+  inc y
+  inc y
+  inc y
+  inc y
+  nop
+  dbnz fln,fas5
+  mov last,#$ff
+  mov a,#$ff
+  mov x,#0
+fas6:              ; the last line writes 255 again
+  cmp a,$f4
+  beq fas7
+  dec x
+  bne fas6
+fas7:
+  mov a,fcnt
+  mov y,#0
+  addw ya,wr
+  movw wr,ya
+  mov a,fcnt
+  mov y,#9
+  mul ya
+  mov y,a
+  bra str4
+
+stream:            ; tmp blocks come
+  mov a,tmp
+  mov y,#0
+  addw ya,wr
+  movw wr,ya
+  mov a,tmp
+  mov y,#3
+  mul ya
+  mov tmp,a
+  mov scnt,a
+  mov x,last
+  mov y,#0
+str1:
+  mov a,x
+  inc a
+  and a,#$7f
+  mov x,a
+str2:
+  cmp x,$f4
+  bne str2
+  mov a,$f5
+  mov [wp]+y,a
+  inc y
+  mov a,$f6
+  mov [wp]+y,a
+  inc y
+  mov a,$f7
+  mov $f4,x
+  mov [wp]+y,a
+  inc y
+  dbnz tmp,str1
+  mov last,x
+str4:
+  mov a,y
+  mov y,#0
+  addw ya,wp
+  movw wp,ya
+  mov a,wr
+  cmp a,#<RING
+  bne str3
+  mov a,wr+1
+  cmp a,#>RING
+  bne str3
+  mov a,!RINGA+RING*9-9 ; round again
+  or a,#3
+  mov !RINGA+RING*9-9,a
+  mov a,#0
+  mov wr,a
+  mov wr+1,a
+  mov wp,a
+  mov wp+1,#$e0
+str3:
   ret
 
 playsong:
   mov mon,#0
   mov $f2,#$5c
   mov $f3,#$3f
+  mov a,stm
+  beq psn
+  mov stm,#0       ; the echo comes back
+  mov $f1,#1
+  mov $f7,#0
+  mov a,#0
+  call !stset
+  call !ecl
+psn:
   mov a,tmp
-  beq cmdx
+  bne psn1
+  ret
+psn1:
   dec a
   asl a
   mov y,a
@@ -654,6 +1063,7 @@ ss1:
   mov $f2,#$6c
   mov a,tmp
   and a,#31
+  or a,flg
   mov $f3,a
   mov tmp,#49
 ss2:

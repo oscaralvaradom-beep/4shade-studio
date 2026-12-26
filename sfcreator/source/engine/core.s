@@ -29,6 +29,11 @@ s_fl: .res 2
 s_pr: .res 2
 vready: .res 2
 n0: .res 2
+st_z: .res 4           ; recorded song: bank of the piece that is going, with address 0
+st_p: .res 2           ; next byte, and blocks left in the piece
+st_n: .res 2
+st_c: .res 2           ; counter while it is sent
+st_on: .res 2
 
 .segment "BSS"
 oam: .res 512
@@ -63,6 +68,12 @@ apuc: .res 2
 sndq: .res 16
 sndh: .res 2
 sndt: .res 2
+st_rec: .res 2         ; its next piece, and the first one
+st_0: .res 2
+st_loop: .res 2
+st_m: .res 2           ; the piece begins with 255,0,0,0
+st_hd: .res 2          ; $80 when the blocks go by themselves in the lines of the screen
+st_tab: .res 12
 curmus: .res 2
 prevpad: .res 2
 dyn: .res 6            ; the big moving drawing: pointer, bank, flag
@@ -195,7 +206,8 @@ nmi2:
   pha
   plb
   lda $4210
-  A16
+  jsr snd_pump
+  .a16
   lda vready
   bne :+
   jmp @done
@@ -353,6 +365,7 @@ nmi2:
   lda bright
   sta $2100
   lda hdman
+  ora st_hd
   sta $420C
   A16
   stz vready
@@ -537,7 +550,6 @@ an_step:               ; changes the frame of the picture, as many rows per blan
 
 wait:                  ; ends the frame: shows it and waits for the next one
   jsr an_step
-  jsr snd_pump
   lda flash
   beq :+
   dec flash
@@ -859,38 +871,227 @@ sndcmd:                ; A = kind * 256 + number
   and #15
   cmp sndt
   beq :+
-  sta sndh
+  sta n0               ; the interruption takes it as soon as sndh moves
   pla
   sta sndq,x
+  lda n0
+  sta sndh
   plx
   rts
 : pla
   plx
   rts
-snd_pump:
-  ldx sndt
-  cpx sndh
-  beq @x
-  A8
+snd_pump:              ; every blank, also while a room loads: the next command, or the next blocks of a recorded song
+  .a8
+  stz st_hd
   lda $2140
   cmp apuc
   bne @y
-  lda sndq,x
-  sta $2141
+  ldx sndt
+  cpx sndh
+  beq @str
+  ldy sndq,x           ; number and kind
   lda sndq+1,x
-  sta $2142
-  inc apuc
-  lda apuc
-  sta $2140
+  cmp #1
+  bne @send
+  stz st_on
+  A16
+  lda cfg+CFG::digpt*2
+  beq @tr
+  tya
+  and #$00FF
+  beq @tr
+  asl
+  clc
+  adc cfg+CFG::digpt*2
+  tax
+  lda f:$80FFFE,x      ; (bank $81, one word back)
+  beq @tr
+  tax
+  lda f:$810000,x
+  tay
+  lda f:$810002,x
+  sta st_loop
+  txa
+  clc
+  adc #4
+  sta st_0
+  sta st_rec
+  jsr st_next
+@tr:
+  ldx sndt
+  A8
+@send:
+  sty $2141
+  jsr @cnt
   A16
   txa
   inc
   inc
   and #15
   sta sndt
-@x: rts
+  rts
 @y: A16
   rts
+  .a8
+@cnt:
+  lda apuc
+  inc
+  and #$7F
+  sta apuc
+  sta $2140
+  rts
+@str:
+  .a8
+  lda st_on
+  beq @y
+  lda $2143            ; blocks that fit
+  beq @y
+  cmp $2143
+  bne @y
+  A16
+  and #$00FF
+  cmp st_n
+  bcc :+
+  lda st_n
+: sta st_c
+  lda st_n
+  sec
+  sbc st_c
+  sta st_n
+  A8
+  lda bright
+  bmi @slow
+  bit $213F            ; only if this is the beginning of the blank
+  bit $2137
+  lda $213D
+  cmp #244
+  bcs @late
+  cmp #225
+  bcc @late
+  lda st_c             ; with the screen on they go by themselves: a line that tells, one for each four bytes, and another that tells
+  sta $2141
+  lda #10
+  sta $2142
+  jsr @cnt
+  lda st_z+2
+  sta $4377
+  lda #$81
+  sta st_tab
+  sta st_tab+6
+  stz st_tab+9
+  stz $4374
+  A16
+  lda st_m
+  sta st_tab+1
+  sta st_tab+7
+  lda st_p
+  sta st_tab+4
+  lda st_c
+  asl
+  asl
+  asl
+  adc st_c             ; 9 bytes each
+  pha
+  adc st_p
+  sta st_p
+  lda #$4044
+  sta $4370
+  lda #st_tab
+  sta $4372
+  pla
+  lsr
+  lsr
+  A8
+  ora #$80
+  sta st_tab+3
+  lda #$80
+  sta st_hd
+  A16
+  bra @more
+@late:                 ; a long copy did not let it come in time
+  .a8
+  A16
+  lda st_n
+  clc
+  adc st_c
+  sta st_n
+  rts
+@slow:                 ; with the screen off there may be copies going on: by hand
+  .a8
+  stz $420C            ; the lines of the frame before would come again
+  lda st_c
+  sta $2141
+  lda #9
+  sta $2142
+  jsr @cnt
+  pha
+  A16
+  lda st_c
+  asl
+  adc st_c
+  tax
+  ldy st_p
+  A8
+  pla
+  sta st_c
+: cmp $2140
+  bne :-
+@t: A16
+  lda [st_z],y
+  sta $2141
+  iny
+  iny
+  A8
+  lda [st_z],y
+  sta $2143
+  iny
+  lda st_c
+  inc
+  and #$7F
+  sta st_c
+  sta $2140
+: cmp $2140
+  bne :-
+  dex
+  bne @t
+  sta apuc
+  A16
+  sty st_p
+@more:
+  lda st_n
+  bne :+
+  jsr st_next
+: rts
+st_next:               ; next piece of the song
+  .a16
+  ldx st_rec
+  lda f:$810004,x
+  bne :+
+  lda st_loop
+  sta st_on            ; without going round it ends here: its last pieces are silence
+  beq @x
+  lda st_0
+  sta st_rec
+  bra st_next
+: sta st_n
+  lda f:$810000,x
+  sta st_m
+  clc
+  adc #4
+  sta st_p
+  lda f:$810002,x
+  and #$00FF
+  xba
+  sta st_z+1
+  stz st_z
+  txa
+  clc
+  adc #6
+  sta st_rec
+  lda #1
+  sta st_on
+@x: rts
 .a16
 sfx:                   ; A = effect
   ora #$0300
@@ -1236,7 +1437,8 @@ screen_off:
   A8
   lda #$8F
   sta $2100
-  stz $420C
+  lda st_hd            ; (a recorded song goes on)
+  sta $420C
   lda #$80
   sta $2115
   A16

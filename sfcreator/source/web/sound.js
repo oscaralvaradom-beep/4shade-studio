@@ -70,10 +70,38 @@ M.volOf = (mu) => ['music', 'sfx'].map(k => { const v = mu.vol && mu.vol[k] !== 
 M.LO = 8372; M.HI = 16744; M.NONE = 31; M.MAXSEC = 4; // recordings per second of the two qualities; the effect that is never heard; the longest one
 M.secs = (q) => q ? (q.w ? q.w.length : Math.floor(q.d.length * 3 / 4)) / (q.lo ? M.LO : M.HI) : 0;
 M.flat = (mu) => { const ins = mu.instruments.slice(), sfx = mu.sfx.slice(0, M.MAX_SFX).map(f => { const q = f && f.wav !== undefined && mu.samples[f.wav]; if (!q) return f; if (ins.length > 31) throw new Error('hay demasiados sonidos importados'); ins.push({ smp: 100 + f.wav, vol: 100, a: 15, d: 7, s: 7, r: 0, tr: 0, fx: 0, prm: 0 }); return { steps: [{ len: Math.max(1, Math.min(255, Math.ceil(M.secs(q) * 60))), ins: ins.length, note: q.lo ? 49 : 61, vol: f.vol === undefined ? 110 : f.vol, sl: 0 }] }; }); return { ...mu, instruments: ins, sfx }; };
-M.serialize = (mu0) => {
+// A recorded song: s.pcm = { g: thousands of points per second / 4, n: blocks, vol, d: its blocks in base64 }. It stays in the cartridge and is sent while it plays.
+M.QUAL = [[2, 'Ligera'], [3, 'Media'], [4, 'Alta']]; M.RATE = (g) => g * 4000; M.digSecs = (c) => c.n * 16 / M.RATE(c.g); M.digSize = (g, sec) => Math.ceil(sec * M.RATE(g) / 16) * 9;
+const digMemo = new Map(); M.digBytes = (c) => { let b = digMemo.get(c.d); if (!b) { b = Uint8Array.from(atob(c.d), q => q.charCodeAt(0)); if (digMemo.size > 15) digMemo.clear(); digMemo.set(c.d, b); } return b; };
+// to another speed, with nothing left over what the new one can hold
+M.resample = (w, from, to) => {
+  const k = from / to, cut = Math.min(1, 1 / k) * .94, half = Math.ceil(12 * Math.max(1, k)), P = 64, T = [], n = Math.floor(w.length / k), o = new Float32Array(n); for (let p = 0; p <= P; p++) { const t = new Float32Array(half * 2); let s = 0; for (let i = 0; i < half * 2; i++) { const x = i - half + 1 - p / P, a = Math.PI * x * cut, v = (Math.abs(x) < 1e-6 ? 1 : Math.sin(a) / a) * (Math.abs(x) >= half ? 0 : .42 + .5 * Math.cos(Math.PI * x / half) + .08 * Math.cos(2 * Math.PI * x / half)); t[i] = v; s += v; } T.push(t.map(v => v / s)); }
+  for (let i = 0; i < n; i++) { const x = i * k, b = Math.floor(x), t = T[Math.round((x - b) * P)], at = b - half + 1; let v = 0; for (let j = Math.max(0, -at), e = Math.min(half * 2, w.length - at); j < e; j++) v += w[at + j] * t[j]; o[i] = v; } return o;
+};
+// points from -1 to 1 to blocks; rest() is called now and then so that the page goes on
+M.digEncode = async (w0, rest) => {
+  const N = Math.floor(w0.length / 64) * 4, o = new Uint8Array(N * 9), src = new Float32Array(N * 16); let mx = 0, a = 0, b = 0; for (let i = 0; i < src.length; i++) { const v = w0[i] * 1.24 - ((w0[i - 1] || 0) + (w0[i + 1] || 0)) * .12; src[i] = v; mx = Math.max(mx, Math.abs(v)); } /* the chip dulls the treble: a little more of it */ const g = mx ? 12000 / mx : 0; for (let i = 0; i < src.length; i++) src[i] = Math.round(src[i] * g);
+  const nb = new Int32Array(16), bn = new Int32Array(16);
+  for (let k = 0; k < N; k++) {
+    let be = Infinity, bf = 0, bs = 0, b1 = 0, b2 = 0; const at = k * 16;
+    for (let f = 0; f < (k ? 4 : 1); f++) {
+      let q1 = a, q2 = b, pk = 0; for (let i = 0; i < 16; i++) { const t = src[at + i], pr = f === 0 ? 0 : f === 1 ? q1 * .9375 : f === 2 ? q1 * 1.90625 - q2 * .9375 : q1 * 1.796875 - q2 * .8125; pk = Math.max(pk, Math.abs(t - pr)); q2 = q1; q1 = t; } let s0 = 0; while (s0 < 12 && pk * 2 / (1 << s0) > 7.5) s0++;
+      for (let sh = Math.max(0, s0 - 1); sh <= Math.min(12, s0 + 1); sh++) {
+        let p1 = a, p2 = b, e = 0, i = 0; for (; i < 16; i++) { const t = src[at + i]; let pr = 0; if (f === 1) pr = p1 + (-p1 >> 4); else if (f === 2) pr = p1 * 2 + (-(p1 * 3) >> 5) - p2 + (p2 >> 4); else if (f === 3) pr = p1 * 2 + (-(p1 * 13) >> 6) - p2 + (p2 * 3 >> 4); let q = Math.round((t - pr) * 2 / (1 << sh)); q = q < -8 ? -8 : q > 7 ? 7 : q; const v = ((q << sh) >> 1) + pr; if (v > 16383 || v < -16384) { e = Infinity; break; } e += (v - t) * (v - t); if (e >= be) break; nb[i] = q & 15; p2 = p1; p1 = v; }
+        if (i === 16 && e < be) { be = e; bf = f; bs = sh; b1 = p1; b2 = p2; bn.set(nb); }
+      }
+    }
+    a = b1; b = b2; o[k * 9] = bs << 4 | bf << 2; for (let i = 0; i < 8; i++) o[k * 9 + 1 + i] = bn[i * 2] << 4 | bn[i * 2 + 1]; if (rest && !(k & 4095)) await rest(k / N);
+  } return o;
+};
+M.digDecode = (o) => { const N = o.length / 9 | 0, w = new Float32Array(N * 16); let p1 = 0, p2 = 0; for (let k = 0; k < N; k++) { const h = o[k * 9], sh = h >> 4, f = h >> 2 & 3; for (let i = 0; i < 16; i++) { const c = o[k * 9 + 1 + (i >> 1)], q = (i & 1 ? c << 28 : c << 24) >> 28; let v = (q << sh) >> 1; if (f === 1) v += p1 + (-p1 >> 4); else if (f === 2) v += p1 * 2 + (-(p1 * 3) >> 5) - p2 + (p2 >> 4); else if (f === 3) v += p1 * 2 + (-(p1 * 13) >> 6) - p2 + (p2 * 3 >> 4); p2 = p1; p1 = v; w[k * 16 + i] = v / 16384; } } return w; };
+M.digGood = (c) => c && typeof c.d === 'string' && [2, 3, 4].includes(c.g) && Number.isInteger(c.n) && c.n > 0 && !(c.n & 3) && c.d.length === Math.ceil(c.n * 9 / 3) * 4;
+M.serialize = (mu00) => {
+  const digs = mu00.songs.some(s => s.pcm), mu0 = digs ? { ...mu00, songs: mu00.songs.map(s => s.pcm ? { ...s, order: [] } : s) } : mu00;
   const mu = M.flat(mu0);
   const drv = Uint8Array.from(atob(SPC.b), c => c.charCodeAt(0)), D = SPC.data, o = new Uint8Array(0xE000 - 0x200); o.set(drv); let at = D + 10; const V = M.volOf(mu); o[D + 8 - 0x200] = V[0]; o[D + 9 - 0x200] = V[1]; const put = (b) => { const a = at; if (a + b.length > 0xE000) throw new Error('la música y los instrumentos no caben en la memoria de sonido: quita patrones o recorta sonidos'); o.set(b, a - 0x200); at += b.length; return a; }, w = (a, v) => { o[a - 0x200] = v & 255; o[a - 0x1FF] = v >> 8 & 255; }, cl = (v, a, b) => Math.max(a, Math.min(b, v | 0));
-  const ins = mu.instruments, src = new Map(), srcn = (s) => { if (!src.has(s)) { if (src.size > 31) throw new Error('caben 32 sonidos distintos'); const b = M.brr(M.sampleWave(s, mu.samples)), n = src.size, a = put(b.bytes); src.set(s, n); w(D - 128 + n * 4, a); w(D - 126 + n * 4, a + b.loop); } return src.get(s); };
+  if (digs) { w(D - 4, 0xE000); w(D - 2, 0xE000); } // the last sample is where a recorded song goes round
+  const ins = mu.instruments, src = new Map(), srcn = (s) => { if (!src.has(s)) { if (src.size > (digs ? 30 : 31)) throw new Error(`caben ${digs ? 31 : 32} sonidos distintos`); const b = M.brr(M.sampleWave(s, mu.samples)), n = src.size, a = put(b.bytes); src.set(s, n); w(D - 128 + n * 4, a); w(D - 126 + n * 4, a + b.loop); } return src.get(s); };
   const usedP = [...new Set(mu.songs.flatMap(s => s.order))].filter(i => mu.patterns[i]), pid = new Map(usedP.map((p, i) => [p, i])), usedI = new Set([1]); usedP.forEach(p => mu.patterns[p].rows.forEach(r => r[1] && usedI.add(r[1]))); mu.sfx.forEach(s => s.steps.forEach(q => q.ins && usedI.add(q.ins)));
   const ib = []; ins.forEach((q, i) => ib.push(usedI.has(i + 1) ? srcn(q.smp) : 0, 0x80 | cl(q.d, 0, 7) << 4 | cl(q.a, 0, 15), cl(q.s, 0, 7) << 5 | cl(q.r, 0, 31), q.tr & 255, cl(q.vol, 0, 127), q.fx & 15, q.prm & 255, 0)); w(D + 2, put(ib));
   const seen = new Map(), share = (b) => { const k = b.join(); if (!seen.has(k)) seen.set(k, put(b)); return seen.get(k); }, pt = [];
