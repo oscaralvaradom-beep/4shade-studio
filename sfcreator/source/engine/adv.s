@@ -2935,6 +2935,7 @@ entered:
   rts
 
 ; ---------- game ----------
+game_nmi: rts
 game_init: rts
 game_name: rts
 save_ok:

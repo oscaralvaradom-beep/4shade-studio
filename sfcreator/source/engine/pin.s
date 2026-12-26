@@ -1988,6 +1988,7 @@ want: .res 4
 .segment "CODE"
 
 ; ---------- the game ----------
+game_nmi: rts
 game_init: rts
 game_name:              ; the record on the title: where the editor says
   lda cfg+G+PG::recnum*2

@@ -78,6 +78,7 @@ curmus: .res 2
 prevpad: .res 2
 dyn: .res 6            ; the big moving drawing: pointer, bank, flag
 dynlast: .res 2
+dynv: .res 2            ; where it goes in video memory
 dqn: .res 2
 dq: .res 160           ; copies for the next blank: source, bank, bytes, address, step
 pic_w: .res 2
@@ -230,7 +231,8 @@ nmi2:
   lda dyn+4
   beq :+
   stz dyn+4
-  stz $2116
+  lda dynv
+  sta $2116
   ldx dyn
   ldy #1024
   lda dyn+2
@@ -361,6 +363,7 @@ nmi2:
 : sta $2131
 : A16
   jsr fx_nmi
+  jsr game_nmi
 @done:
   A8
   lda bright
@@ -1712,6 +1715,7 @@ whole_pic:             ; A = picture of one screen, with nothing else
   pha
   stz inj
   jsr screen_off
+  stz dynv
   jsr obj_reset
   jsr txt_clear
   pla
