@@ -109,13 +109,19 @@ idle: .res 2
 .export oam,txtd,lag
 
 .segment "CODE"
+.a16
+.i16
+  jsr game_nmi          ; doors: see ENT2
+  rtl
+  jmp game_sub
+  jmp game_back
 .a8
 .i16
 reset:
   sei
   clc
   xce
-  jml $800000+start
+  jml EBK+start
 start:
   AXY16
   ldx #$1FFF
@@ -123,7 +129,7 @@ start:
   lda #$0000
   tcd
   A8
-  lda #$80
+  lda #^EBK
   pha
   plb
   lda #1
@@ -194,7 +200,7 @@ start:
   jmp title
 
 ; ---------- interrupts ----------
-nmi: jml $800000+nmi2
+nmi: jml EBK+nmi2
 nmi2:
   AXY16
   pha
@@ -445,11 +451,11 @@ an_init:               ; A = picture
   asl
   adc cfg+CFG::animpt*2
   tax
-  lda f:$810000,x
+  lda f:HBK+$0000,x
   beq @x
   tax
   ldy #0
-: lda f:$810000,x
+: lda f:HBK+$0000,x
   sta an_n,y
   inx
   inx
@@ -514,7 +520,7 @@ an_step:               ; changes the frame of the picture, as many rows per blan
   asl
   adc an_spans
   tax
-  lda f:$810002,x
+  lda f:HBK+$0002,x
   beq @n
   sta t0
   lda an_b
@@ -525,16 +531,16 @@ an_step:               ; changes the frame of the picture, as many rows per blan
   cpy #150
   bcs @x
   sta an_b
-  lda f:$810000,x
+  lda f:HBK+$0000,x
   sta t1
   lda an_row
   asl
   asl
   adc pic_tab
   tax
-  lda f:$810002,x
+  lda f:HBK+$0002,x
   sta p0+2
-  lda f:$810000,x
+  lda f:HBK+$0000,x
   clc
   adc t1
   sta p0
@@ -914,12 +920,12 @@ snd_pump:              ; every blank, also while a room loads: the next command,
   clc
   adc cfg+CFG::digpt*2
   tax
-  lda f:$80FFFE,x      ; (bank $81, one word back)
+  lda f:HBK-2,x      ; (bank $81, one word back)
   beq @tr
   tax
-  lda f:$810000,x
+  lda f:HBK+$0000,x
   tay
-  lda f:$810002,x
+  lda f:HBK+$0002,x
   sta st_loop
   txa
   clc
@@ -1075,7 +1081,7 @@ snd_pump:              ; every blank, also while a room loads: the next command,
 st_next:               ; next piece of the song
   .a16
   ldx st_rec
-  lda f:$810004,x
+  lda f:HBK+$0004,x
   bne :+
   lda st_loop
   sta st_on            ; without going round it ends here: its last pieces are silence
@@ -1084,12 +1090,12 @@ st_next:               ; next piece of the song
   sta st_rec
   bra st_next
 : sta st_n
-  lda f:$810000,x
+  lda f:HBK+$0000,x
   sta st_m
   clc
   adc #4
   sta st_p
-  lda f:$810002,x
+  lda f:HBK+$0002,x
   and #$00FF
   xba
   sta st_z+1
@@ -1510,19 +1516,19 @@ pic_load:              ; A = picture. The screen must be off
   clc
   adc cfg+CFG::picpt*2
   tax
-  lda f:$810000,x
+  lda f:HBK+$0000,x
   sta pic_w
-  lda f:$810002,x
+  lda f:HBK+$0002,x
   sta pic_h
-  lda f:$810004,x
+  lda f:HBK+$0004,x
   sta pic_mode
-  lda f:$810006,x
+  lda f:HBK+$0006,x
   sta pic_tab
-  lda f:$810008,x
+  lda f:HBK+$0008,x
   sta $4302
-  lda f:$81000C,x
+  lda f:HBK+$000C,x
   sta t8
-  lda f:$81000E,x
+  lda f:HBK+$000E,x
   sta t9
   lda #$2200
   sta $4300
@@ -1531,7 +1537,7 @@ pic_load:              ; A = picture. The screen must be off
   stz $2120
   A8
   stz $2121
-  lda f:$81000A,x
+  lda f:HBK+$000A,x
   sta $4304
   lda #1
   sta $420B
@@ -1638,9 +1644,9 @@ pic_strip:
   clc
   adc pic_tab
   tax
-  lda f:$810000,x
+  lda f:HBK+$0000,x
   sta p0
-  lda f:$810002,x
+  lda f:HBK+$0002,x
   sta p0+2
   lda pic_mode
   bne @col
@@ -1743,7 +1749,7 @@ load_level:
   adc cfg+CFG::levpt*2
   tax
   ldy #0
-: lda f:$810000,x
+: lda f:HBK+$0000,x
   sta lv,y
   inx
   inx
@@ -1898,6 +1904,7 @@ title:
   lda #0
 @t1: sta sel
 : lda cfg+CFG::attract*2
+  ora cfg+CFG::rectime*2
   beq @nod
   lda pad
   ora mdx
@@ -1906,10 +1913,16 @@ title:
   beq :+
   stz idle
 : inc idle
-  lda idle
-  cmp cfg+CFG::attract*2
-  bcc @nod
-  inc demo              ; nobody is there: it shows itself
+  ldx cfg+CFG::attract*2
+  bne :+
+  ldx #720              ; with no demonstration, the records after twelve seconds
+: cpx idle
+  bcs @nod
+  lda cfg+CFG::attract*2
+  bne :+
+  jsr fade_out
+  jmp rec_loop
+: inc demo              ; nobody is there: it shows itself
   jsr fade_out
   lda #0
   jmp game_start
@@ -1955,11 +1968,11 @@ scenes:                 ; A = 0 the logos, 2 the opening
   clc
   adc cfg+CFG::scnpt*2
   tax
-  lda f:$810000,x
+  lda f:HBK+$0000,x
   sta scl
   stz scskip
 @l: ldx scl
-  lda f:$810000,x
+  lda f:HBK+$0000,x
   bmi @x
   inc scl
   inc scl
@@ -1979,25 +1992,25 @@ show_scene:             ; scene A. The screen comes dark and is left dark
   sta scx
   stz scskip
   tax
-  lda f:$810000,x
+  lda f:HBK+$0000,x
   jsr whole_pic
   ldx scx
-  lda f:$810008,x
+  lda f:HBK+$0008,x
   bmi :+                ; the song that was playing goes on
   jsr music
 : ldx scx
-  lda f:$81000A,x
+  lda f:HBK+$000A,x
   bne :+
   jsr sc_text
 : jsr fade_in
   ldx scx
-  lda f:$81000A,x
+  lda f:HBK+$000A,x
   beq :+
   jsr sc_type
   lda scskip
   bne @o
 : ldx scx
-  lda f:$810002,x
+  lda f:HBK+$0002,x
   bne @t
   jsr waitkey
   bra @e
@@ -2012,20 +2025,20 @@ show_scene:             ; scene A. The screen comes dark and is left dark
   sta scskip
 @o: jmp fade_out
 sc_text:                ; all the words
-  lda f:$810004,x
+  lda f:HBK+$0004,x
   bmi :+
   tay
-  lda f:$810006,x
+  lda f:HBK+$0006,x
   tax
   lda cfg+CFG::txtpal*2
   sta t0
   jmp txt_str
 : rts
 sc_type:                ; letter by letter; a button writes the rest
-  lda f:$810004,x
+  lda f:HBK+$0004,x
   bmi @x
   tay
-  lda f:$810006,x
+  lda f:HBK+$0006,x
   sta scp
   sta scr
   stz scf

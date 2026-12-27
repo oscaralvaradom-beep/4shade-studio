@@ -50,6 +50,11 @@
   recnum
   msgrow                ; start of the row of the messages, and of the text of the demonstration
   demorow
+  bonpl                 ; bonus: points for it, low and high, 0 = never by points
+  bonph
+  bonrep                ; every so many points, not only once
+  bonwh                 ; which one, 0 = one after another
+  nbon
 .endenum
 
 NB = 3*2
@@ -165,6 +170,10 @@ inlane: .res 2          ; launched and still over the plunger
 demon: .res 2
 dpad: .res 2
 ai_t: .res 4
+bonp: .res 2            ; bonus that waits, 1 is the first one
+bonr: .res 2            ; the next one, if they take turns
+bonl: .res 2            ; points for the next one
+bonh: .res 2
 .export b_on,b_x,b_y,b_vx,b_vy,b_xf,b_yf,scl,sch,balls,f_th,cmy,b_sn,b_id,mult,table,b_h,q_lit
 
 .segment "CODE"
@@ -683,7 +692,7 @@ one_flip:
   adc cfg+G+PG::radpt*2
   phx
   tax
-  lda f:$810000,x
+  lda f:HBK+$0000,x
   plx
   sta t5
   lda pe
@@ -723,7 +732,7 @@ one_flip:
   sta t0
   phx
   ldx cfg+G+PG::radpt*2
-  lda f:$810000,x
+  lda f:HBK+$0000,x
   plx
   sta t5
   bra @cap
@@ -869,7 +878,13 @@ reward:
   lda @t,y
   sta t9
   jmp (t9)
-@t: .word @x,@mu,@ex,@mb,@sv,@jk,@nt,@x
+@t: .word @x,@mu,@ex,@mb,@sv,@jk,@nt,@bo,@bo,@bo,@bo,@bo,@bo,@bo,@bo,@bo
+@bo: tya                ; 7 the next bonus, from 8 on a certain one
+  lsr
+  sec
+  sbc #7
+  jsr bon_ask
+  jmp @x
 @mu: lda mult
   cmp #9
   bcs :+
@@ -1272,15 +1287,15 @@ hud:                    ; writes the scoreboard again if something changed
   lda cfg+G+PG::hudpt*2
   sta hp
 @l: ldx hp
-  lda f:$810000,x
+  lda f:HBK+$0000,x
   beq @e
   asl
   tay
-  lda f:$810002,x
+  lda f:HBK+$0002,x
   sta hpos
-  lda f:$810004,x
+  lda f:HBK+$0004,x
   sta t0
-  lda f:$810006,x
+  lda f:HBK+$0006,x
   sta hpar
   txa
   clc
@@ -1988,7 +2003,11 @@ want: .res 4
 .segment "CODE"
 
 ; ---------- the game ----------
-game_nmi: rts
+game_sub:
+game_nmi: lda BN_ON     ; the bonus has its own part of the blank
+  beq :+
+  jsl ENT2
+: rts
 game_init: rts
 game_name:              ; the record on the title: where the editor says
   lda cfg+G+PG::recnum*2
@@ -2077,6 +2096,12 @@ game_start:
   stz xgot
   stz xtot
   stz drained
+  stz bonp
+  stz bonr
+  lda cfg+G+PG::bonpl*2
+  sta bonl
+  lda cfg+G+PG::bonph*2
+  sta bonh
   lda cfg+G+PG::balls*2
   sta balls
   lda cfg+G+PG::extra*2
@@ -2107,6 +2132,9 @@ game_start:
   jsr new_ball
   jsr draw
   jsr fade_in
+  lda cfg+CFG::cheat*2  ; the editor tries a bonus: straight to it
+  sta bonp
+  bne main
   jsr tour
 main:
   jsr autoplay
@@ -2161,6 +2189,7 @@ main:
   bne :+
   jsr info
 : jsr wait
+  jsr bon_go
   lda nextt
   beq :+
   dec                   ; another table
@@ -2174,11 +2203,176 @@ main:
   jsr fade_in
   jsr tour
 : lda drained
-  bne lost
+  jne lost
   jmp main
 .segment "BSS"
 sub4: .res 2
 .segment "CODE"
+
+; ---------- the bonus: a race or a flight, from the second engine of the cartridge ----------
+bon_ask:                ; A = which one, 0 = the next
+  ldy cfg+G+PG::nbon*2
+  beq @x
+  ldy demo
+  bne @x
+  ldy bonp
+  bne @x
+  cmp #0
+  bne @s
+  lda bonr
+  cmp cfg+G+PG::nbon*2
+  bcc :+
+  lda #0
+: inc
+  sta bonr
+@s: cmp cfg+G+PG::nbon*2
+  beq :+
+  bcs @x
+: sta bonp
+@x: rts
+bon_go:                 ; once per frame
+  lda bonl              ; enough points?
+  ora bonh
+  beq @np
+  lda sch
+  cmp bonh
+  bcc @np
+  bne :+
+  lda scl
+  cmp bonl
+  bcc @np
+: lda cfg+G+PG::bonwh*2
+  jsr bon_ask
+  lda cfg+G+PG::bonrep*2
+  bne :+
+  stz bonl
+  stz bonh
+  bra @np
+: lda bonl
+  clc
+  adc cfg+G+PG::bonpl*2
+  cmp #10000
+  bcc :+
+  sbc #10000
+: sta bonl
+  lda bonh
+  adc cfg+G+PG::bonph*2
+  sta bonh
+@np: lda bonp           ; with one ball in play, and nothing else going on
+  beq @x
+  lda nballs
+  cmp #2
+  bcs @x
+  lda nextt
+  ora drained
+  ora tilted
+  beq @go
+@x: rts
+@go: lda #34
+  jsr message
+  lda #15
+  jsr sfx
+  lda #80
+  sta t7x
+: jsr draw
+  jsr hud
+  jsr wait
+  dec t7x
+  bne :-
+  jsr fade_out
+  ldx #0                ; what the game must remember
+  ldy #0
+: phx
+  ldx bon_keep,y
+  lda 0,x
+  plx
+  sta BN_X,x
+  inx
+  inx
+  iny
+  iny
+  cpy #bon_ke-bon_keep
+  bne :-
+  ldy #0                ; and which lights are on
+  A8
+: lda q_lit,y
+  sta BN_X,x
+  inx
+  iny
+  iny
+  cpy #64
+  bne :-
+  A16
+  lda scl
+  sta BN_S
+  lda sch
+  sta BN_S+2
+  lda bonp
+  dec
+  sta BN_TR
+  jml ENT2+4
+game_back:              ; the points are in BN_S
+  AXY16
+  ldx #$1FFF
+  txs
+  A8
+  lda #$80
+  pha
+  plb
+  A16
+  ldx #254
+: lda f:HDR,x
+  sta cfg,x
+  dex
+  dex
+  bpl :-
+  ldx #pin_end-b_on-2
+: stz b_on,x
+  dex
+  dex
+  bpl :-
+  stz dynv
+  ldx #0
+  ldy #0
+: lda BN_X,x
+  phx
+  ldx bon_keep,y
+  sta 0,x
+  plx
+  inx
+  inx
+  iny
+  iny
+  cpy #bon_ke-bon_keep
+  bne :-
+  phx
+  lda table
+  jsr load_table
+  plx
+  ldy #0
+: lda BN_X,x
+  and #$00FF
+  sta q_lit,y
+  inx
+  iny
+  iny
+  cpy #64
+  bne :-
+  lda BN_S
+  sta scl
+  lda BN_S+2
+  sta sch
+  stz bonp
+  jsr hi_read
+  jsr new_ball
+  jsr draw
+  lda #$FFFF
+  sta hudd
+  jsr hud
+  jsr fade_in
+  jmp main
+bon_keep: .word mult,balls,saver,exnext,table,saved,xgot,xtot,bonr,bonl,bonh,demon
+bon_ke:
 
 lost:                   ; the last ball went down
   stz drained
@@ -2234,7 +2428,23 @@ lost:                   ; the last ball went down
   dec t7x
   bne @w
 : jsr fade_out
+  lda sch
+  sta rvh
+  lda scl
+  sta rvl
+  lda #0
+  jsr rec_new
   jmp gameover
+rec_fmt:                ; points: eight digits and a zero
+  lda #0
+  ldy #1
+  jsr txt_num
+  lda rvl
+  ldy #4
+  jsr txt_num
+  lda rvh
+  ldy #4
+  jmp txt_num
 .segment "BSS"
 t7x: .res 2
 .segment "CODE"
@@ -2361,7 +2571,7 @@ demo_chk:               ; does not come back if somebody did
   jmp game_start
 demo_end:
   jsr fade_out
-  jmp title
+  jmp rec_loop
 autoplay:
   lda demo
   bne :+
@@ -2785,3 +2995,5 @@ swapb:                  ; ball Y becomes ball 0
   lda #0
   sta b_on,y
   rts
+.segment "BSS"
+pin_end:

@@ -1298,10 +1298,10 @@ band_col:
   clc
   adc pic_tab
   tax
-  lda f:$810000,x
+  lda f:HBK+$0000,x
   pha
   sta p0
-  lda f:$810002,x
+  lda f:HBK+$0002,x
   sta p0+2
   lda t7
   asl
@@ -1956,7 +1956,7 @@ itemtx:                 ; name of thing A: number of the text in Y. Keeps X
   clc
   adc cfg+G+AG::items*2
   tax
-  lda f:$810000,x
+  lda f:HBK+$0000,x
   tay
   plx
   rts
@@ -2132,7 +2132,7 @@ a_give: jsr getb
   clc
   adc cfg+G+AG::items*2
   tax
-  lda f:$810002,x
+  lda f:HBK+$0002,x
   xba
   and #$00FF
   jmp sfx
@@ -2935,6 +2935,9 @@ entered:
   rts
 
 ; ---------- game ----------
+rec_loop:
+game_sub:
+game_back:
 game_nmi: rts
 game_init: rts
 game_name: rts
@@ -3012,7 +3015,7 @@ game_start:             ; A = 1: goes on with the saved one
   lda cfg+G+AG::hidini*2
   tax
   ldy #0
-: lda f:$810000,x
+: lda f:HBK+$0000,x
   sta hid,y
   inx
   inx
@@ -3055,9 +3058,9 @@ start_xy:               ; the place where the hero starts in a room
   clc
   adc cfg+CFG::levpt*2
   tax
-  lda f:$810000+LV::datpt*2,x
+  lda f:HBK+$0000+LV::datpt*2,x
   tay
-  lda f:$810000+LV::datbk*2,x
+  lda f:HBK+$0000+LV::datbk*2,x
   sta p0+2
   stz p0
   iny
@@ -3216,7 +3219,7 @@ act_lbag: and #$007F
   clc
   adc cfg+G+AG::items*2
   tax
-  lda f:$810002,x
+  lda f:HBK+$0002,x
   and #$00FF
   bra tell
 nothing: lda #19

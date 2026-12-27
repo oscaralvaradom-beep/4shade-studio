@@ -6,10 +6,10 @@ const SZ = 1024, G = 64, CELL = 16; R.SZ = SZ; R.G = G;
 R.MATS = [['Campo', 'Frena'], ['Camino', 'Corre bien'], ['Arena', 'Frena mucho'], ['Agua', 'Se hunde y vuelve al camino'], ['Muro', 'Choca'], ['Turbo', 'Acelera al pisarlo'], ['Meta', ''], ['Hielo', 'Resbala'], ['Rampa', 'Salta']];
 R.BRUSH = [0, 1, 2, 3, 7, 4]; R.PADS = { turbo: 5, jump: 8 };
 R.SPR = { car: 'Auto o nave', riv1: 'Rival 1', riv2: 'Rival 2', riv3: 'Rival 3', ring: 'Aro', shadow: 'Sombra' };
-R.KINDS = [[0, 'Solo adorno'], [1, 'Choca'], [2, 'Moneda'], [3, 'Da un turbo']];
+R.KINDS = [[0, 'Solo adorno'], [1, 'Choca'], [2, 'Moneda'], [3, 'Da un turbo'], [4, 'Premio grande (vale 5)'], [5, 'Da 5 segundos']]; R.MOVES = [[0, 'Quieta'], [1, 'De lado a lado'], [2, 'Sube y baja'], [3, 'En círculos']];
 R.SIZES = [1, .72, .5, .33, .2];
 R.SET = [['vmax', 'Velocidad máxima', 200, 80, 400, 'km/h'], ['accel', 'Aceleración', 5, 1, 12], ['brake', 'Frenos', 6, 1, 12], ['turn', 'Volante', 6, 1, 10], ['grip', 'Agarre en curvas', 3, 1, 4], ['offroad', 'Cuánto frena el campo (%)', 50, 0, 80], ['boost', 'Fuerza del turbo', 6, 1, 12], ['turbos', 'Turbos al empezar', 3, 0, 5], ['lives', 'Intentos', 3, 1, 9], ['climb', 'Vuelo: subir y bajar', 5, 1, 10], ['zmax', 'Vuelo: altura máxima', 90, 30, 160]];
-C.TEXTS.race = [[0, 'PRESIONA START'], [3, 'FIN DEL JUEGO'], [16, 'VUELTA'], [17, 'OTRA VUELTA'], [18, '¡YA!'], [19, 'META'], [20, 'TIEMPO'], [21, 'AROS'], [22, 'SE ACABO EL TIEMPO'], [23, 'ULTIMA VUELTA'], [24, 'GANASTE'], [25, 'NO ALCANZO']];
+C.TEXTS.race = [[0, 'PRESIONA START'], [3, 'FIN DEL JUEGO'], [16, 'VUELTA'], [17, 'OTRA VUELTA'], [18, '¡YA!'], [19, 'META'], [20, 'TIEMPO'], [21, 'AROS'], [22, 'SE ACABO EL TIEMPO'], [23, 'ULTIMA VUELTA'], [24, 'GANASTE'], [25, 'NO ALCANZO'], ...C.RECT];
 C.PRSND = { car: 6, coin: 11, ring: 12, turbo: 13, water: 14, lap: 9 };
 
 // ---------- the ground ----------
@@ -69,9 +69,9 @@ R.curve = (P, step = 4) => {
 R.grid = (t) => { if (!(t.g instanceof Uint8Array) || t.g.length !== G * G) t.g = new Uint8Array(G * G); return t.g; };
 // how far each dot is from the road, and where along it
 const roadMemo = new WeakMap(); R.field = (t) => {
-  const key = JSON.stringify([t.path, t.width, t.road]), m = roadMemo.get(t); if (m && m.key === key) return m; const w = (t.width || 72) / 2, d = new Float32Array(SZ * SZ).fill(999), s = new Uint16Array(SZ * SZ), cv = t.path.length > 1 ? R.curve(t.path, 3) : [], r = w + 8;
+  const key = JSON.stringify([t.path, t.width, t.road, t.wall, t.wallm, t.mode]), m = roadMemo.get(t); if (m && m.key === key) return m; const w = (t.width || 72) / 2, d = new Float32Array(SZ * SZ).fill(999), s = new Uint16Array(SZ * SZ), cv = t.path.length > 1 ? R.curve(t.path, 3) : [], wl = t.wall && t.road !== 0 && t.mode !== 1 ? w + t.wallm : 0, r = Math.max(w, wl) + 12;
   if (t.road !== 0) cv.forEach(q => { const x0 = Math.max(0, Math.floor(q.x - r)), x1 = Math.min(SZ - 1, Math.ceil(q.x + r)), y0 = Math.max(0, Math.floor(q.y - r)), y1 = Math.min(SZ - 1, Math.ceil(q.y + r)); for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const e = Math.hypot(x + .5 - q.x, y + .5 - q.y), i = y * SZ + x; if (e < d[i]) { d[i] = e; s[i] = q.s; } } });
-  const o = { key, d, s, w, cv, len: cv.len || 0 }; roadMemo.set(t, o); return o;
+  const o = { key, d, s, w, wl, cv, len: cv.len || 0 }; roadMemo.set(t, o); return o;
 };
 // draws the whole map: px (colours) and mat (materials). With a box, only that part of what there was
 R.draw = (t, old, box) => {
@@ -87,6 +87,7 @@ R.draw = (t, old, box) => {
     const d = F.d[i]; if (d < F.w + 6 && t.road !== 0) {
       if (d < F.w) { m = 1; c = img && t.road === 2 ? c : tex[1][ti]; const s = F.s[i]; if (t.road !== 2 || !img) { if (ln && d < 2 && s % 48 < 24) c = ln; if (e0 && d > F.w - 5) c = Math.floor(Math.min(s, lim) / 16) & 1 ? e0 : e1; } }
     }
+    if (F.wl && d >= F.wl) { m = 4; if (d < F.wl + 10) { const k = Math.floor(Math.min(F.s[i], lim) / 16) & 1, u = d - F.wl; c = t.wallc[k]; if (u < 1.5) c = 0xFFFF; else if (u > 8) c = 0x8000 | c >> 1 & 0x3DEF; } }
     if (fin && t.road !== 0) { const ax = x + .5 - fin.x, ay = y + .5 - fin.y, al = ax * fin.dx + ay * fin.dy, si = ax * fin.dy - ay * fin.dx; if (al >= -8 && al < 8 && Math.abs(si) < F.w - 5) { m = 1; c = (Math.floor(al / 4 + 8) + Math.floor(si / 4 + 64)) & 1 ? 0xFFFF : H('#181820'); } }
     for (const p of pads) { const ax = x + .5 - p.x, ay = y + .5 - p.y; if (ax * ax + ay * ay > 600) continue; const al = ax * p.dx + ay * p.dy, si = ax * p.dy - ay * p.dx; if (Math.abs(al) < 14 && Math.abs(si) < pw) { m = p.m; const v = ((al + Math.abs(si) * .8 + 40) % 9); c = p.m === 5 ? (Math.abs(si) > pw - 2 || v < 4.5 ? H('#f8d020') : H('#e05010')) : (Math.abs(si) > pw - 2 ? H('#ffffff') : al > 9 ? H('#c0f0ff') : v < 4.5 ? H('#3090e0') : H('#205098')); } }
     px[i] = c || 0x8000; mat[i] = m;
@@ -135,14 +136,17 @@ R.video = (im) => {
   return { bytes: v, pals: cv.pals, lost, exact: cv.exact };
 };
 C.build_race = (p, Ro, X) => {
+  // the logarithms of 0 to 1023, at the end of the bank of the header, for the engine
+  Ro.top = 0x7800; const lg = new Uint8Array(2048); for (let i = 0; i < 1024; i++) { const v = 2 * Math.round(256 * Math.log2(Math.max(1, i))); lg[i * 2] = v & 255; lg[i * 2 + 1] = v >> 8; } Ro.b[Ro.hb].set(lg, 0x7800);
   const st = p.settings, big = (d) => d.length === 0x8000 ? Ro.long(d) : Ro.put(d);
   p.tracks.forEach((t) => {
     const M = R.draw(t), q = R.pack(M.px), g = new Uint8Array(q.T.length * 64); q.T.forEach((a, i) => { for (let k = 0; k < 64; k++) g[i * 64 + k] = a[k] + 48; }); X.info.map = Math.max(X.info.map || 0, q.total); const vid = R.video(t.sky), pal = new Uint8Array(256), txt = C.txtPal((p.settings.txt || C.TXT)), setc = (i, c) => { pal[i * 2] = c & 255; pal[i * 2 + 1] = c >> 8 & 127; };
     pal.set(txt.subarray(0, 32)); const z = (t.mode === 1 && 0) || 0; void z; setc(0, q.pal[q.T[q.map[0]][0]] || 0x8000); vid.pals.slice(0, 2).forEach((P, i) => P.forEach((c, k) => setc(16 + i * 16 + k + 1, c))); q.pal.forEach((c, i) => setc(48 + i, c));
     const mb = Uint8Array.from(q.map), a = big(g), b = big(mb), c = Ro.put(pal), v = big(vid.bytes), m = big(R.mats(M.mat)), S = R.sprites(p, t), sp = C.putSprites(Ro, S.list), nd = R.nodes(t), s = R.start(t), fx = (n) => Math.round(clamp(n, 0, 1023) * 64);
-    const N0 = nd.flatMap(q => [fx(q.x), fx(q.y), Math.round((q.z || 0) * 64), 0]), O = S.objs.flatMap(([o, id]) => [Math.round(o.x), Math.round(o.y), id, o.kind | 0, Math.round(o.z || 0)]), len = 52 + (N0.length + O.length) * 2; let bk = 2; while (bk < Ro.b.length && Ro.u[bk] + len > 0x8000) bk++; const base = 0x8000 + (bk < Ro.b.length ? Ro.u[bk] : 0);
+    const N0 = nd.flatMap(q => [fx(q.x), fx(q.y), Math.round((q.z || 0) * 64), 0]), O = S.objs.flatMap(([o, id]) => [Math.round(o.x), Math.round(o.y), id, (o.kind | 0) + (o.mv | 0) * 256, Math.round(o.z || 0)]), len = 72 + (N0.length + O.length) * 2; let bk = 2; while (bk < Ro.b.length && Ro.u[bk] + len > 0x8000) bk++; const base = 0x8000 + (bk < Ro.b.length ? Ro.u[bk] : 0);
+    const B = p.bonus && t.bon, last = B ? [B.rtime, B.coin, B.ring, B.lap, B.win, B.hit, B.maxhit, B.end ? 0 : 1, t.mode === 1 && !B.rings ? 1 : 0, B.auto] : [3, 0, 0, 0, 0, 0, 0, 0, 0, 0];
     const spd = Math.round((t.rspeed || 85) / 100 * st.vmax * 128);
-    const d = Ro.put(words([a.p, a.b, g.length, b.p, b.b, c.p, c.b, v.p, v.b, m.p, m.b, base + 52, nd.length, Math.round(s.x), Math.round(s.y), Math.round(s.a / Math.PI / 2 * 65536) & 0xFFFF, t.laps, t.mode, base + 52 + N0.length * 2, S.objs.length, t.mode === 1 ? 0 : t.rivals, Math.min(60000, spd), t.limit | 0, t.mode === 1 ? 0 : t.need | 0, t.cam || 60, 12, ...N0, ...O]), false); if (d.p !== base) throw new Error('pista fuera de lugar');
+    const d = Ro.put(words([a.p, a.b, g.length, b.p, b.b, c.p, c.b, v.p, v.b, m.p, m.b, base + 72, nd.length, Math.round(s.x), Math.round(s.y), Math.round(s.a / Math.PI / 2 * 65536) & 0xFFFF, t.laps, t.mode, base + 72 + N0.length * 2, S.objs.length, t.mode === 1 ? 0 : t.rivals, Math.min(60000, spd), B ? B.secs : t.limit | 0, B || t.mode === 1 ? 0 : t.need | 0, t.cam || 60, 12, ...last, ...N0, ...O]), false); if (d.p !== base) throw new Error('pista fuera de lugar');
     const fr = X.fx({ fx: t.fx && t.fx.trans !== undefined ? { trans: t.fx.trans, tcol: t.fx.tcol } : {} }), mus = t.music === undefined || t.music < 0 ? 0 : t.music + 1; X.levels.push([fr, mus, sp.gp.p, sp.gp.b, sp.size, sp.tb.p, sp.tb.b, d.p, d.b, sp.cp.p, sp.cp.b]); X.info.cells = Math.max(X.info.cells || 0, sp.cells);
   });
   const sn = (k, d) => C.sndOf(p, k, C.PRSND[d]);
@@ -172,14 +176,14 @@ R.view = (px, sky, cam, W = 256, H0 = 224, yh = 56) => {
 };
 // where a thing falls on that picture, and how big: null = it is not seen
 R.project = (cam, x, y, z = 0, W = 256, yh = 56) => { const w = v => ((v + 512) % 1024 + 1024) % 1024 - 512, dx = w(x - cam.x), dy = w(y - cam.y), s = Math.sin(cam.a), c = Math.cos(cam.a), d = dx * s - dy * c, r = dx * c + dy * s, h = cam.h || 60, q = 136 * h / (d + h); if (d + h < 12 || q < 11 || q > 230) return null; return { x: W / 2 + r * q / h, y: yh + q - z * q / h, k: q / 136 * 60 / h, d }; };
-R.track = (o = {}) => { const th = o.theme || 'prado', T = R.THEMES[th]; return { name: 'Pista nueva', mode: 0, theme: th, g: new Uint8Array(G * G), path: [], width: 80, road: 1, line: H(T[8]), edge: T[7].map(H), laps: 3, rivals: 5, rspeed: 85, limit: 0, need: 3, cam: 60, objs: [], pads: [], tex: R.texs(th), sky: R.horizon(th), map: null, car: 'car', music: 1, ...o }; };
+R.track = (o = {}) => { const th = o.theme || 'prado', T = R.THEMES[th]; return { name: 'Pista nueva', mode: 0, theme: th, g: new Uint8Array(G * G), path: [], width: 80, road: 1, line: H(T[8]), edge: T[7].map(H), wall: 1, wallm: 20, wallc: [H('#f0c020'), H('#303048')], laps: 3, rivals: 5, rspeed: 85, limit: 0, need: 3, cam: 60, objs: [], pads: [], tex: R.texs(th), sky: R.horizon(th), map: null, car: 'car', music: 1, ...o }; };
 R.setTheme = (t, th) => { const T = R.THEMES[th]; t.theme = th; t.tex = R.texs(th); t.sky = R.horizon(th); t.line = H(T[8]); t.edge = T[7].map(H); };
 R.normalize = (p, u) => {
   const { fix, fin, okImg } = u; R.SET.forEach(([k, , d, a, b]) => { p.settings[k] = fin(p.settings[k], a, b, d); }); fix(p.settings, { first: 0, demowait: 12, demolen: 25 }); const base = R.skins(); for (const k in base) if (!p.sprites[k]) p.sprites[k] = base[k]; p.tracks = (Array.isArray(p.tracks) ? p.tracks : []).filter(t => t && typeof t === 'object').slice(0, 32); if (!p.tracks.length) p.tracks = [R.track({ path: R.ROUTES[0][1] })];
   p.tracks.forEach((t, i) => {
     const th = t.theme = R.THEMES[t.theme] ? t.theme : 'prado', T = R.THEMES[th]; fix(t, { name: 'Pista ' + (i + 1), path: [], objs: [], pads: [], line: H(T[8]), edge: T[7].map(H), tex: {}, car: 'car' }); R.grid(t); const X = {}; let own = null; TI.forEach(m => { X[m] = okImg(t.tex[m], 32, 32) || (own || (own = R.texs(th)))[m]; }); t.tex = X;
-    if (!t.sky || !(okImg(t.sky, 512, 64) || okImg(t.sky, 256, 64))) t.sky = R.horizon(th); if (t.map && !okImg(t.map, SZ, SZ)) t.map = null; t.mode = t.mode === 1 ? 1 : 0; t.road = t.road === undefined ? 1 : t.road === 0 ? 0 : t.road === 2 ? 2 : 1; t.width = fin(t.width, 32, 160, 80); t.laps = Math.round(fin(t.laps, 1, 9, 3)); t.rivals = Math.round(fin(t.rivals, 0, 5, 5)); t.rspeed = fin(t.rspeed, 40, 120, 85); t.limit = Math.round(fin(t.limit, 0, 999, 0)); t.need = Math.round(fin(t.need, 0, 999, 3)); t.cam = Math.round(fin(t.cam, 36, 110, 60));
-    const pt = (q) => q && isFinite(q.x) && isFinite(q.y), at = (q) => { q.x = clamp(+q.x, 0, SZ - 1); q.y = clamp(+q.y, 0, SZ - 1); if (q.z !== undefined) q.z = fin(q.z, 0, 200, 0); }; t.path = t.path.filter(pt).slice(0, 48); if (t.path.length < 3) t.path = R.ROUTES[0][1].map(q => ({ ...q })); t.objs = t.objs.filter(q => pt(q) && p.sprites[q.spr]).slice(0, 64); t.pads = t.pads.filter(q => pt(q) && R.PADS[q.k]).slice(0, 24); [...t.path, ...t.objs, ...t.pads].forEach(at); t.objs.forEach(q => { q.kind = Math.round(fin(q.kind, 0, 3, 0)); }); if (!p.sprites[t.car]) t.car = 'car';
+    if (!t.sky || !(okImg(t.sky, 512, 64) || okImg(t.sky, 256, 64))) t.sky = R.horizon(th); if (t.map && !okImg(t.map, SZ, SZ)) t.map = null; t.mode = t.mode === 1 ? 1 : 0; t.road = t.road === undefined ? 1 : t.road === 0 ? 0 : t.road === 2 ? 2 : 1; t.width = fin(t.width, 32, 160, 80); t.wall = t.wall ? 1 : 0; t.wallm = Math.round(fin(t.wallm, 0, 80, 20)); if (!Array.isArray(t.wallc) || t.wallc.length !== 2) t.wallc = [H('#f0c020'), H('#303048')]; t.laps = Math.round(fin(t.laps, 1, 9, 3)); t.rivals = Math.round(fin(t.rivals, 0, 5, 5)); t.rspeed = fin(t.rspeed, 40, 120, 85); t.limit = Math.round(fin(t.limit, 0, 999, 0)); t.need = Math.round(fin(t.need, 0, 999, 3)); t.cam = Math.round(fin(t.cam, 36, 110, 60));
+    const pt = (q) => q && isFinite(q.x) && isFinite(q.y), at = (q) => { q.x = clamp(+q.x, 0, SZ - 1); q.y = clamp(+q.y, 0, SZ - 1); if (q.z !== undefined) q.z = fin(q.z, 0, 200, 0); }; t.path = t.path.filter(pt).slice(0, 48); if (t.path.length < 3) t.path = R.ROUTES[0][1].map(q => ({ ...q })); t.objs = t.objs.filter(q => pt(q) && p.sprites[q.spr]).slice(0, 64); t.pads = t.pads.filter(q => pt(q) && R.PADS[q.k]).slice(0, 24); [...t.path, ...t.objs, ...t.pads].forEach(at); t.objs.forEach(q => { q.kind = Math.round(fin(q.kind, 0, 5, 0)); q.mv = Math.round(fin(q.mv, 0, 3, 0)); }); if (!p.sprites[t.car]) t.car = 'car';
   }); p.settings.first = clamp(p.settings.first | 0, 0, p.tracks.length - 1);
 };
 const pts = (s) => s.split(' ').map(q => { const [x, y, z] = q.split(',').map(Number); return z === undefined ? { x, y } : { x, y, z }; }); R.pts = pts;

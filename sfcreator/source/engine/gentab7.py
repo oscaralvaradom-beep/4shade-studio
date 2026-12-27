@@ -9,7 +9,6 @@ W = lambda L: '\n'.join('  .word ' + ','.join(str(v) for v in L[i:i + 16]) for i
 LN = [(64 + i, 1) for i in range(64)] + [(128 + i * 2, 2) for i in range(48)]
 o = [f'; made by gentab7.py', f'EXPZ = {Z}', f'YH = {YH}', f'M7N = {len(LN)}', f'BUFSZ = {(len(LN) + 1) * 5 + 1}', f'LBIAS = {2 * 256 * 9}', f'LFOC = {U(192 - YH)}', f'LH0 = {U(60)}',
      'exptab:', W([int(2 ** ((i - Z / 2) / 256) + .5) for i in range(int(Z / 2 + 256 * 12.9))]),
-     'logtab:', W([U(max(1, n)) for n in range(1024)]),
      'lqtab:', W([max(0, U(math.cos(f * math.pi / 512)) + 2 * 256 * 9) if f < 256 else 0 for f in range(257)]),
      'lncnt: .byte ' + ','.join(str(c) for _, c in LN)]
 def run(kind, sign):

@@ -69,7 +69,7 @@ fx_load:                ; A = picture; the screen is off
   adc cfg+CFG::fxpt*2
   tax
   ldy #0
-: lda f:$810000,x
+: lda f:HBK+$0000,x
   sta fxr,y
   inx
   inx
@@ -1075,9 +1075,9 @@ fx_m7:                  ; the screen is off, and the picture is there. Its 16 fi
   bne :+
   rts
 : tax
-  lda f:$810000,x       ; 256 squares
+  lda f:HBK+$0000,x       ; 256 squares
   sta fp
-  lda f:$810002,x
+  lda f:HBK+$0002,x
   sta fp+2
   phx
   ldx #0
@@ -1113,9 +1113,9 @@ fx_m7:                  ; the screen is off, and the picture is there. Its 16 fi
   A16
   lda 1,s
   tax
-  lda f:$810004,x       ; the map: 16 rows of 16
+  lda f:HBK+$0004,x       ; the map: 16 rows of 16
   sta fp
-  lda f:$810006,x
+  lda f:HBK+$0006,x
   sta fp+2
   ldy #0
   tya
@@ -1135,14 +1135,14 @@ fx_m7:                  ; the screen is off, and the picture is there. Its 16 fi
   cpy #256
   bne :--
   plx
-  lda f:$810008,x       ; colours 128-255
+  lda f:HBK+$0008,x       ; colours 128-255
   sta $4302
   lda #$2200
   sta $4300
   lda #256
   sta $4305
   A8
-  lda f:$81000A,x
+  lda f:HBK+$000A,x
   sta $4304
   lda #128
   sta $2121
@@ -1157,16 +1157,16 @@ fx_m7:                  ; the screen is off, and the picture is there. Its 16 fi
   sta $2120
   stz $2120
   A16
-  lda f:$81000C,x
+  lda f:HBK+$000C,x
   sta m7f
-  lda f:$81000E,x
+  lda f:HBK+$000E,x
   sta m7b
-  lda f:$810012,x
+  lda f:HBK+$0012,x
   sta m7l
   stz m7i
-  lda f:$810014,x       ; lines
+  lda f:HBK+$0014,x       ; lines
   pha
-  lda f:$810010,x
+  lda f:HBK+$0010,x
   sta m7n
   pla
   sta f0

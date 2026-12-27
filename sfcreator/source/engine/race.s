@@ -53,6 +53,16 @@
   need                  ; place that is needed to go on
   camh                  ; height of the camera
   zfloor                ; flight: lowest height
+  rtime                 ; seconds that a ring gives
+  ptcoin                ; in a bonus, in tens of points: coin, ring, lap, winning, and what a crash takes away
+  ptring
+  ptlap
+  ptwin
+  pthit
+  maxhit                ; crashes that end it, 0 = any
+  lend                  ; laps without end
+  noring                ; flight without rings
+  auto                  ; it goes by itself
 .endenum
 
 NR = 6*2                ; the player and five more
@@ -81,6 +91,8 @@ S_THING = 6
   jump
 .endenum
 
+LOGT = HBK+$F800       ; logarithms of 0 to 1023: the editor writes them at the end of the bank of the header
+
 .segment "ZP": zeropage
 lk: .res 2
 lh: .res 2              ; logarithm of the height
@@ -106,7 +118,9 @@ m7o: .res 2             ; list that is being made: 0 or BUFSZ
 m7r: .res 2             ; it is ready
 m7x: .res 2
 m7y: .res 2
-tk: .res 64
+tk: .res 80
+nhit: .res 2            ; crashes
+lasth: .res 2           ; when the last one was
 track: .res 2
 camh: .res 2
 r_x: .res NR            ; 64 = 1 dot
@@ -164,7 +178,141 @@ save_ok: lda #0
   rts
 game_init:
 game_name:
+game_back:
   rts
+game_sub:               ; the bonus: the pinball comes here with the track in BN_TR. The variables of core.s are where they were
+  AXY16
+  ldx #$1FFF
+  txs
+  A8
+  lda #^EBK
+  pha
+  plb
+  A16
+  ldx #254
+: lda f:HDR,x
+  sta cfg,x
+  dex
+  dex
+  bpl :-
+  ldx #hudc-m7ab+14
+: stz m7ab,x
+  dex
+  dex
+  bpl :-
+  stz demo
+  stz BN_G
+  stz BN_G+2
+  lda #1
+  sta lives
+  inc BN_ON
+  lda BN_TR
+  jsr load_track
+  jmp again
+bn_end:                 ; back to the table, with the screen dark
+  stz BN_ON
+  jml BACK
+bn_add:                 ; A = tens of points. Outside a bonus they are nothing. Keeps X
+  ldy BN_ON
+  beq @x
+  ldy over
+  bne @x
+  phx
+  pha
+  ldx #0
+  jsr @a
+  pla
+  ldx #BN_G-BN_S
+  jsr @a
+  plx
+@x: rts
+@a: clc
+  adc BN_S,x
+@c: cmp #10000
+  bcc :+
+  sbc #10000
+  inc BN_S+2,x
+  bra @c
+: sta BN_S,x
+  rts
+bn_hit:                 ; a crash
+  lda BN_ON
+  beq @x
+  lda frame             ; the same crash counts once
+  sec
+  sbc lasth
+  cmp #75
+  bcc @x
+  lda frame
+  sta lasth
+  inc nhit
+  lda tk+TK::pthit*2    ; it takes away what was won here at most
+  ldy BN_G+2
+  bne :+
+  cmp BN_G
+  bcc :+
+  lda BN_G
+: pha
+  ldx #0
+  jsr @s
+  pla
+  ldx #BN_G-BN_S
+  jsr @s
+  lda tk+TK::maxhit*2
+  beq @x
+  cmp nhit
+  bne @x
+  lda #26
+  jmp finish0
+@s: sta t0
+  lda BN_S,x
+  sec
+  sbc t0
+  bcs :+
+  adc #10000
+  dec BN_S+2,x
+: sta BN_S,x
+@x: rts
+bn_hud:                 ; the points of the game, when they change
+  lda BN_ON
+  beq @x
+  lda BN_S
+  cmp hudc+10
+  bne @w
+  lda over              ; and at the end, what was won
+  beq @x
+  lda hudc+12
+  beq @x
+  stz hudc+12
+  lda #$2C00
+  sta t0
+  ldx #9*64
+  ldy #27
+  jsr txt_center
+  lda #$2400
+  sta t0
+  ldx #11*64+20*2
+  ldy #BN_G-BN_S
+  bra @n
+@w: sta hudc+10
+  lda #$2000
+  sta t0
+  ldx #64+18*2
+  ldy #0
+@n: phy
+  lda #0
+  ldy #1
+  jsr txt_num
+  ply
+  phy
+  lda BN_S,y
+  ldy #4
+  jsr txt_num
+  ply
+  lda BN_S+2,y
+  ldy #4
+  jmp txt_num
+@x: rts
 
 game_nmi:               ; in the blank, with the frame ready
   lda m7r
@@ -236,7 +384,7 @@ mulcos:
   bmi :+
   asl
   tax
-  lda logtab,x
+  lda f:LOGT,x
   clc
   adc lco
   sec
@@ -251,7 +399,7 @@ mulcos:
   inc
   asl
   tax
-  lda logtab,x
+  lda f:LOGT,x
   clc
   adc lco
   sec
@@ -273,7 +421,7 @@ mulsin:
   bmi :+
   asl
   tax
-  lda logtab,x
+  lda f:LOGT,x
   clc
   adc lsi
   sec
@@ -288,7 +436,7 @@ mulsin:
   inc
   asl
   tax
-  lda logtab,x
+  lda f:LOGT,x
   clc
   adc lsi
   sec
@@ -308,7 +456,7 @@ floor:                  ; the matrices for the angle and the height of the camer
   lda #1023
 : asl
   tax
-  lda logtab,x
+  lda f:LOGT,x
   sta lh
   lda r_a
   jsr trig
@@ -538,7 +686,7 @@ load_track:             ; A = track
   adc cfg+CFG::levpt*2
   tax
   ldy #0
-: lda f:$810000,x
+: lda f:HBK+$0000,x
   sta lv,y
   inx
   inx
@@ -560,7 +708,7 @@ load_track:             ; A = track
   iny
   inx
   inx
-  cpx #52
+  cpx #TK::auto*2+2
   bne :-
   ldx #0                ; the things, at hand
   ldy tk+TK::objs*2
@@ -713,7 +861,7 @@ load_track:             ; A = track
   sta $4331
   lda #$2C
   sta $4351
-  lda #$80
+  lda #^EBK
   sta $4334
   sta $4354
   A16
@@ -854,6 +1002,11 @@ begin:                  ; everybody to the line
   stz lean
   stz over
   stz won
+  stz nhit
+  lda frame
+  sec
+  sbc #100
+  sta lasth
   stz coins
   stz tf
   stz ts
@@ -976,11 +1129,34 @@ turn1:                  ; one turn of the game
   jsr msg_off
 : rts
 raced:
-  lda demo
+  lda BN_ON
+  beq :+
+  jsr fade_out
+  jmp bn_end
+: lda demo
   bne to_title
   jsr fade_out
   lda won
   beq @lost
+  lda tm                ; the best times: they are kept upside down, so that more is better
+  asl
+  asl
+  sta t0
+  asl
+  asl
+  asl
+  asl
+  sec
+  sbc t0                ; *60
+  clc
+  adc ts
+  eor #$FFFF
+  sta rvh
+  lda tf
+  eor #$FFFF
+  sta rvl
+  lda track
+  jsr rec_new
   lda track             ; the next one
   inc
   cmp cfg+CFG::nlev*2
@@ -998,15 +1174,70 @@ raced:
 to_title:
   jsr fade_out
   jmp title
+to_recs:
+  jsr fade_out
+  jmp rec_loop
+rec_fmt:                ; minutes, seconds and hundredths
+  lda rvl
+  eor #$FFFF
+  sta t4
+  asl
+  asl
+  adc t4
+  sta $4204
+  A8
+  lda #3
+  sta $4206
+  A16
+  phx
+  plx
+  phx
+  plx
+  lda $4214
+  ldy #2
+  jsr txt_num
+  lda #'.'
+  jsr @p
+  lda rvh
+  eor #$FFFF
+  sta $4204
+  A8
+  lda #60
+  sta $4206
+  A16
+  phx
+  plx
+  phx
+  plx
+  lda $4214
+  pha
+  lda $4216
+  ldy #2
+  jsr txt_num
+  lda #':'
+  jsr @p
+  pla
+  ldy #2
+  jmp txt_num
+@p: clc                 ; a letter, to the left
+  adc t0
+  jsr txt_put
+  dex
+  dex
+  dex
+  dex
+  rts
 demo_chk:
   lda padn
   ora mbt
   bne @o
   dec demot
-  beq @o
+  beq @r
   rts
+@r: pla
+  bra to_recs
 @o: pla
-  bra to_title
+  jmp to_title
 
 count:                  ; three, two, one
   dec go
@@ -1085,7 +1316,15 @@ finish0:                ; it ends without winning. A = what it says
 finish1: ldy #1
   sty won
 fin: ldy #1
-  sty over
+  ldx won
+  beq :+
+  pha
+  phy
+  lda tk+TK::ptwin*2
+  jsr bn_add
+  ply
+  pla
+: sty over
   ldy #400
   jmp message
 
@@ -1108,7 +1347,10 @@ driver:
 
 buttons:                ; u4 = what is pressed. In the demonstration and after the end it goes by itself
   lda pad
-  sta u4
+  ldy tk+TK::auto*2
+  beq :+
+  ora #$8000
+: sta u4
   lda demo
   ora over
   beq @x
@@ -1371,7 +1613,10 @@ advance:
   bcs :+
   lda u0
 : sta r_z
-@go: ldx #0
+@go: lda hits
+  beq :+
+  dec hits
+: ldx #0
   jsr ahead
   lda u0
   sta r_x
@@ -1400,7 +1645,15 @@ advance:
   jsr under
   cmp #MAT::wall
   bne @side
-  lda r_s
+  lda r_y               ; fell from the air on the other side: back to the road
+  sta u1
+  jsr under
+  cmp #MAT::wall
+  bne :+
+  lda #30
+  sta sink
+  rts
+: lda r_s
   lsr
   lsr
   sta r_s
@@ -1487,7 +1740,10 @@ sinking:                ; in the water: back to the road
 @x: rts
 
 route:                  ; laps, rings and the place
-  lda tk+TK::mode*2     ; in a race, every four frames is enough
+  lda tk+TK::noring*2
+  beq :+
+  rts
+:   lda tk+TK::mode*2     ; in a race, every four frames is enough
   bne :+
   lda frame
   and #3
@@ -1552,20 +1808,29 @@ route:                  ; laps, rings and the place
   lda cfg+G+RC::sring*2
   jsr sfx
   inc coins
+  lda tk+TK::ptring*2
+  jsr bn_add
   lda tk+TK::limit*2    ; each ring gives time
   beq @lap
   lda left
   clc
-  adc #3
+  adc tk+TK::rtime*2
   cmp #999
   bcs @lap
   sta left
 @lap:
+  lda over
+  bne @x
   lda r_l
   cmp hudc
   beq @x
   cmp #2
   bcc @x
+  lda tk+TK::ptlap*2
+  jsr bn_add
+  lda r_l
+  ldy tk+TK::lend*2
+  bne @one
   cmp tk+TK::laps*2
   beq @last
   bcc @one
@@ -1621,22 +1886,40 @@ rivals:
 : lda go
   beq :+
   jmp @n
-: txa                   ; each one looks at the route every eight frames
+: txa                   ; each one looks at the route every four frames
   lsr
   eor frame
-  and #7
+  and #3
   bne @mv
   jsr aim
   lda u0
   sta r_g,x
   lda u1
   cmp #52*4
+  bcc @got
+  cmp #150*4            ; one that stays behind is not worth turning round for
   bcs @mv
-  jsr next_node
+  lda u0
+  sec
+  sbc r_a,x
+  clc
+  adc #$4000
+  bpl @mv
+@got: jsr next_node
 @mv:
   lda r_g,x
   sta u0
-  lda #$0140
+  sec                   ; the more it has to turn, the tighter and the slower
+  sbc r_a,x
+  bpl :+
+  eor #$FFFF
+  inc
+: sta u5
+  lsr
+  lsr
+  lsr
+  lsr
+  adc #$0140
   sta u1
   lda r_a,x
   jsr turnto
@@ -1677,12 +1960,31 @@ rivals:
   clc
   adc u3
   sta u3
-@sp: lda r_s,x
+@sp: lda u5
+  cmp #$0800
+  bcc @s1
+  cmp #$1800
+  lda u3
+  bcs :+
+  lsr
+: lsr
+  sta u2
+  lda u3
+  sec
+  sbc u2
+  sta u3
+@s1: lda r_s,x
   cmp u3
   bcs @dn
   adc #300
   bra @st
-@dn: sbc #200
+@dn: sbc #400
+  bcc :+
+  cmp u3                ; (not below what it wants)
+  bcs @st
+  lda u3
+  bra @st
+:
   bcs @st
   lda #0
 @st: sta r_s,x
@@ -1876,6 +2178,8 @@ things:                 ; everything standing on the floor, from near to far
   bne @r
   lda tk+TK::mode*2
   beq :+
+  lda tk+TK::noring*2
+  bne :+
   jsr rings
 : ldx #0
   lda tk+TK::nobj*2
@@ -1902,7 +2206,12 @@ things:                 ; everything standing on the floor, from near to far
   sta u2
   stz u4
   stz t8
-  jsr place3
+  lda okd,x             ; the ones that move
+  xba
+  and #$00FF
+  beq :+
+  jsr sway
+: jsr place3
   plx
   bcc :+
   lda okd,x
@@ -1923,6 +2232,49 @@ things:                 ; everything standing on the floor, from near to far
   lda lh
   jsr sorted
   jmp paint
+sway:                   ; thing X: 1 from side to side, 2 up and down, 3 round
+  sta t7
+  txa                   ; each one at its own time
+  asl
+  asl
+  asl
+  clc
+  adc frame
+  and #$00FF
+  tay
+  phy
+  lda #36
+  jsr smul
+  ply
+  sta t6
+  lda t7
+  cmp #2
+  beq @v
+  cmp #3
+  bne @s
+  tya
+  clc
+  adc #64
+  and #$00FF
+  tay
+  lda #36
+  jsr smul
+  clc
+  adc u1
+  and #1023
+  sta u1
+@s: lda u0
+  clc
+  adc t6
+  and #1023
+  sta u0
+  rts
+@v: lda t6
+  clc
+  adc #36
+  adc u2
+  sta u2
+  rts
 d64: lsr
   lsr
   lsr
@@ -2046,7 +2398,7 @@ place3:
   clc
   adc #LFOC+EXPZ
   sec
-  sbc logtab,x
+  sbc f:LOGT,x
   tax
   lda exptab,x
   sta t4                ; lines under the horizon
@@ -2059,7 +2411,7 @@ place3:
 @in:
   asl
   tax
-  lda logtab,x
+  lda f:LOGT,x
   sta t5
   lda t3
   jsr scaled
@@ -2141,7 +2493,7 @@ scaled:                 ; signed A as it is seen at that distance
   lda #1023
 : asl
   tax
-  lda logtab,x
+  lda f:LOGT,x
   clc
   adc t5
   sec
@@ -2158,32 +2510,64 @@ scaled:                 ; signed A as it is seen at that distance
   inc
   rts
 
-take:                   ; the player is on thing X (in the stack): kind t8
+take:                   ; the player is on thing X (in the stack): kind t8, at the height u2
   lda t8
-  beq @x
-  cmp #1
-  beq @solid
+  and #$00FF
+  sta t8
+  jeq @x
   lda sink
   ora over
-  bne @x
-  lda t8
-  pha
-  lda 5,s               ; (its place in the list)
+  jne @x
+  lda tk+TK::mode*2     ; flying, only at its height
+  beq :+
+  lda r_z
+  jsr d64
+  sec
+  sbc u2
+  clc
+  adc #14
+  cmp #52
+  jcs @x
+: lda t8
+  cmp #1
+  beq @solid
+  lda 3,s               ; (its place in the list)
   tax
   inc otaken,x
-  pla
-  cmp #2
-  beq @coin
-  inc tur
+  lda t8
+  cmp #3
+  beq @tur
+  bcc @coin
+  cmp #4
+  beq @big
+  lda left              ; time
+  clc
+  adc #5
+  sta left
+  lda cfg+G+RC::sring*2
+  jmp sfx
+@tur: inc tur
   lda cfg+G+RC::sboost*2
   jmp sfx
+@big: lda coins
+  clc
+  adc #4
+  sta coins
+  lda tk+TK::ptcoin*2
+  asl
+  asl
+  jsr bn_add
 @coin: inc coins
+  lda tk+TK::ptcoin*2
+  jsr bn_add
   lda cfg+G+RC::scoin*2
   jmp sfx
 @solid:
+  lda tk+TK::mode*2
+  bne :+
   lda r_z
   bne @x
-  lda hits
+: lda hits
   bne @x
   lda r_s
   lsr
@@ -2203,7 +2587,8 @@ take:                   ; the player is on thing X (in the stack): kind t8
   lda #5
   sta shake
   lda cfg+G+RC::sbump*2
-  jmp sfx
+  jsr sfx
+  jmp bn_hit
 @x: rts
 
 paint:                  ; near ones first
@@ -2304,7 +2689,7 @@ me:                     ; the player: always at the same place, higher if it fli
   lda #FOC              ; at that height
   asl
   tax
-  lda logtab,x
+  lda f:LOGT,x
   sta t5
   lda u2
   jsr scaled
@@ -2335,8 +2720,11 @@ me:                     ; the player: always at the same place, higher if it fli
 
 ; ---------- the scoreboard ----------
 hud:
+  jsr bn_hud
   lda #$2000
   sta t0
+  lda tk+TK::lend*2
+  bne @p
   lda r_l
   bne :+
   lda #1
@@ -2383,12 +2771,14 @@ hud:
   lda #$2400+'.'
   jsr txt_put
   bra @t
-@rg: lda r_n            ; rings of this lap
+@rg: lda tk+TK::noring*2
+  bne @t
+  lda r_n               ; rings of this lap
   cmp hudc+2
   beq @t
   sta hudc+2
   ldy #21
-  ldx #64+20*2
+  ldx #64+21*2
   lda #$2C00
   sta t0
   jsr txt_str
