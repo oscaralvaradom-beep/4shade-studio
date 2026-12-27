@@ -16,4 +16,5 @@ out = out.replace('/*CORE*/', '\n'.join(js(p) for p in ['snescpu.js', 'snesapu.j
 out = out.replace('/*ROM*/', 'window.SF_ROMS=' + json.dumps(roms) + ';window.SF_SYMS=' + json.dumps(syms) + ';')
 out = out.replace('/*APP*/', '(function(){\n"use strict";\n' + '\n'.join(js(p) for p in sorted(glob.glob('app/*.js'))) + '\n})();')
 out = out.replace('/*ICON*/', 'data:image/png;base64,' + base64.b64encode(open('apple-touch-icon.png', 'rb').read()).decode())
+out = out.replace('/*TABLE*/', 'data:image/png;base64,' + base64.b64encode(open('splash-table.png', 'rb').read()).decode())  # the table of the welcome, drawn by Oscar Alvarado
 open('../../index.html', 'w', encoding='utf8').write(out); print(len(out), 'bytes')
