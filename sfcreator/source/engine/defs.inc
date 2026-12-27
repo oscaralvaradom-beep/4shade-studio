@@ -16,7 +16,15 @@
   .a16
   .i16
 .endmacro
-HDR     = $818000       ; project header: words, see CFG
+; With SUB the engine is the second one of a cartridge: the bonus of a pinball, two banks further on
+.ifdef SUB
+EBK     = $820000       ; bank of the engine
+HBK     = $830000       ; bank of the header and the tables
+.else
+EBK     = $800000
+HBK     = $810000
+.endif
+HDR     = HBK+$8000     ; project header: words, see CFG
 TXTB    = $7E2800       ; copy of the text layer (32x32)
 BIG     = $7E3000       ; big buffers of each kind of game
 SRAM    = $700000
@@ -59,6 +67,11 @@ V_MAP1  = $7800
   endrow
   digpt                 ; recorded songs (bank $81): for each song its record, or 0. Record: volume and speed, if it goes round, and pieces: address, bank, blocks of 9 bytes; 0
   fxpt                  ; effects of each picture (bank $81), 8 words each
+  rectime               ; table of records: frames it is seen, 0 = the game has none
+  recpic
+  recmus
+  rectabs               ; how many tables there are
+  recname               ; text with the name of the first one, 0 = they have no name
   g0                    ; from here on, of each kind of game
 .endenum
 G = CFG::g0*2
@@ -85,3 +98,16 @@ G = CFG::g0*2
 .global game_nmi,dynv,an_n,hdn
 .global game_start,game_init,game_name,demo,an_top,pressed
 .global lag,prevpad
+.global rec_loop,rec_new,rec_fmt,rvh,rvl
+.global whole_pic
+
+; the bonus of a pinball: what both engines tell each other, out of the way of the variables of either one
+BN      = $1D80
+BN_ON   = BN            ; the race engine is running
+BN_TR   = BN+2          ; track
+BN_S    = BN+4          ; points of the game: low, high
+BN_G    = BN+8          ; points won here: low, high
+BN_X    = BN+12         ; what the pinball keeps for itself
+ENT2    = $828000       ; doors of the second engine: +0 its part of the blank, +4 starts
+BACK    = $808007       ; and the one of the first to come back
+.global game_sub,game_back

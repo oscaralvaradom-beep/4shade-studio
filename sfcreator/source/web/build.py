@@ -7,6 +7,9 @@ eng = ['pin', 'adv', 'race']
 roms = {}
 for k in eng:
     b = open(f'../engine/{k}.bin', 'rb').read(); roms[k] = {'head': base64.b64encode(b[0x7FB0:]).decode(), 'code': base64.b64encode(b[:0x7FB0].rstrip(b'\xff')).decode()}
+a, b = (open(f'../engine/{k}.bin', 'rb').read() for k in ('race', 'race2')); sub = [i for i in range(0x8000) if a[i] != b[i]]
+assert all(b[i] - a[i] == 2 for i in sub)
+roms['race']['sub'] = sub  # what changes when it is the second engine of a cartridge: these bytes are 2 more
 syms = {k: json.load(open(f'../engine/{k}.sym.json')) for k in eng}
 out = open('index.src.html', encoding='utf8').read()
 out = out.replace('/*CORE*/', '\n'.join(js(p) for p in ['snescpu.js', 'snesapu.js', 'snesemu.js', 'sounddrv.js', 'sound.js', 'soundgen.js', 'jpfont.js', 'lang.js', 'core.js', 'race.js', 'art.js', 'demopin.js', 'demoadv.js', 'demorace.js']))
