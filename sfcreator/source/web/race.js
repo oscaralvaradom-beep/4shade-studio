@@ -105,12 +105,20 @@ R.pack = (px, nt = 256, nc = 80) => {
   const cnt = new Map(); for (let i = 0; i < px.length; i++) cnt.set(px[i], (cnt.get(px[i]) || 0) + 1); let pal = [...cnt.keys()], exact = pal.length <= nc; if (!exact) pal = C.kmeans(cnt, nc); const ix = new Map(); for (const c of cnt.keys()) { let b = 0, bd = 1e9; pal.forEach((p, i) => { const d = C.dist(p, c); if (d < bd) { bd = d; b = i; } }); ix.set(c, b); }
   const T = [], seen = new Map(), n = [], map = new Uint16Array(16384); for (let y = 0; y < 128; y++) for (let x = 0; x < 128; x++) { const t = new Uint8Array(64); for (let v = 0; v < 8; v++) for (let u = 0; u < 8; u++) t[v * 8 + u] = ix.get(px[(y * 8 + v) * SZ + x * 8 + u]); const k = String.fromCharCode.apply(null, t); let i = seen.get(k); if (i === undefined) { seen.set(k, i = T.length); T.push(t); n.push(0); } n[i]++; map[y * 128 + x] = i; }
   const total = T.length; if (total <= nt) return { pal, T, map, total, exact };
-  const RG = pal.map(C.toRGB), K = 48, f = new Float32Array(total * K); T.forEach((t, i) => { for (let q = 0; q < 64; q++) { const c = RG[t[q]], o = i * K + ((q >> 4) * 4 + (q >> 1 & 3)) * 3; f[o] += c[0] * .6; f[o + 1] += c[1]; f[o + 2] += c[2] * .5; } });
-  const D = (a, b, lim) => { let s = 0; for (let k = 0; k < K; k++) { const e = f[a * K + k] - f[b * K + k]; s += e * e; if (s > lim) return s; } return s; };
-  const ord = n.map((_, i) => i).sort((a, b) => n[b] - n[a]), keep = ord.slice(0, 1), near = new Float64Array(total).fill(1e18), own = new Int32Array(total); const add = (k, j) => { for (let i = 0; i < total; i++) { const d = D(i, k, near[i]); if (d < near[i]) { near[i] = d; own[i] = j; } } }; add(keep[0], 0);
-  while (keep.length < nt) { let b = 0, bd = -1; for (let i = 0; i < total; i++) { const v = near[i] * Math.min(8, n[i]); if (v > bd) { bd = v; b = i; } } if (bd <= 0) break; keep.push(b); add(b, keep.length - 1); }
-  for (let it = 0; it < 3; it++) { const sum = keep.map(() => new Float64Array(K)), w = keep.map(() => 0); for (let i = 0; i < total; i++) { const s = sum[own[i]]; w[own[i]] += n[i]; for (let k = 0; k < K; k++) s[k] += f[i * K + k] * n[i]; } const bd = keep.map(() => 1e18), nk = keep.slice(); for (let i = 0; i < total; i++) { const j = own[i], s = sum[j]; let d = 0; for (let k = 0; k < K; k++) { const e = f[i * K + k] - s[k] / w[j]; d += e * e; } if (d < bd[j]) { bd[j] = d; nk[j] = i; } } nk.forEach((v, j) => keep[j] = v); near.fill(1e18); keep.forEach((k, j) => add(k, j)); }
-  return { pal, T: keep.map(k => T[k]), map: map.map(v => own[v]), total, exact };
+  // how much one notices each colour in the place of another: a little for being another one, and the more the further they are. Along the sides of a square it is seen more
+  const RG = pal.map(C.toRGB), P = pal.length, pd = new Float32Array(P * P), sw = new Float32Array(64); for (let a = 0; a < P; a++) for (let b = 0; b < P; b++) if (a !== b) { const d = ((RG[a][0] - RG[b][0]) ** 2 * .3 + (RG[a][1] - RG[b][1]) ** 2 * .5 + (RG[a][2] - RG[b][2]) ** 2 * .2) / 65025; pd[a * P + b] = Math.sqrt(d) * .6 + Math.min(.12, d * 60); }
+  for (let q = 0; q < 64; q++) sw[q] = (q & 7) % 7 && (q >> 3) % 7 ? 1 : 1.7;
+  const D = (a, b, lim) => { let s = 0; for (let q = 0; q < 64; q++) { s += pd[a[q] * P + b[q]] * sw[q]; if (s > lim) return s; } return s; };
+  const ord = n.map((_, i) => i).sort((a, b) => n[b] - n[a]), near = new Float64Array(total).fill(1e18), own = new Int32Array(total); let keep = [T[ord[0]].slice()]; const add = (k, j) => { for (let i = 0; i < total; i++) { const d = D(T[i], k, near[i]); if (d < near[i]) { near[i] = d; own[i] = j; } } }; add(keep[0], 0);
+  const worst = () => { let b = -1, bd = 1e-6; for (let i = 0; i < total; i++) { const v = near[i] * n[i]; if (v > bd) { bd = v; b = i; } } return b; };
+  while (keep.length < nt) { const b = worst(); if (b < 0) break; keep.push(T[b].slice()); add(T[b], keep.length - 1); }
+  for (let it = 0; it < 7; it++) { // each kept square becomes the best one for those it stands for; one that is hardly used goes where it is missed the most
+    const mem = keep.map(() => []); for (let i = 0; i < total; i++) mem[own[i]].push(i); const h = new Float32Array(P);
+    keep = keep.map((k, j) => { const M = mem[j]; if (!M.length) return k; if (M.length === 1) return T[M[0]].slice(); const o = new Uint8Array(64); for (let q = 0; q < 64; q++) { const S = []; for (const i of M) { const c = T[i][q]; if (!h[c]) S.push(c); h[c] += n[i]; } let b = S[0], bd = 1e18; if (S.length > 1) for (const c of S) { let s = 0; for (const e of S) s += h[e] * pd[c * P + e]; if (s < bd) { bd = s; b = c; } } for (const c of S) h[c] = 0; o[q] = b; } return o; });
+    near.fill(1e18); keep.forEach((k, j) => add(k, j)); if (it > 4) continue;
+    const use = keep.map(() => 0); for (let i = 0; i < total; i++) use[own[i]] += n[i]; const low = use.map((_, j) => j).filter(j => !use[j]); for (const j of low) { const b = worst(); if (b < 0) break; keep[j] = T[b].slice(); add(keep[j], j); }
+  }
+  return { pal, T: keep, map: map.map(v => own[v]), total, exact };
 };
 R.asConsole = (px) => { const q = R.pack(px), o = new Uint16Array(px.length); for (let i = 0; i < px.length; i++) { const x = i & 1023, y = i >> 10; o[i] = q.pal[q.T[q.map[(y >> 3) * 128 + (x >> 3)]][(y & 7) * 8 + (x & 7)]]; } return { px: o, q }; };
 
