@@ -115,6 +115,7 @@ idle: .res 2
   rtl
   jmp game_sub
   jmp game_back
+  .addr viewtab         ; what the editor changes to tilt the camera (races)
 .a8
 .i16
 reset:
@@ -1819,6 +1820,7 @@ injy: .res 2            ; its height
 trow: .res 2
 .export inj,injy
 .segment "CODE"
+.import viewtab
 .import save_ok
 title:
   AXY16
