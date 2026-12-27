@@ -23,6 +23,7 @@ skyd: .res 2            ; and goes up and down with the hills
 obc: .res 2             ; first thing ahead of the camera
 obr: .res 2
 tns: .res 2             ; tunnel in sight: 0 none, 1 its mouth, 2 inside, with the way out in sight, 3 inside
+tne: .res 2             ; the other end of a tunnel seen from outside
 tnn: .res 2             ; its piece, from the camera
 cul: .res 2
 cur_: .res 2

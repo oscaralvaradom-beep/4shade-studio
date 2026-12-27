@@ -1535,6 +1535,10 @@ heaven:                 ; the sky and the tunnels: lists of the window and of th
   asl
   cmp vnn
   bcs @none
+  lda u1
+  sec
+  sbc cs
+  sta tne
   lda #1
   sta tns
   jmp @mouth
@@ -2007,10 +2011,15 @@ place3:
   bcc :+
   lda tns
   cmp #2
-  bne @no
-  lda t3
+  beq @se
+  cmp #1                ; (from outside, what is in the tunnel, not what comes after)
+  jne @no
+  lda t9
+  cmp tne
+  jcs @no
+@se: lda t3
   cmp #256
-  bcs @no
+  jcs @no
   A8
   cmp cur_
   bcc @no8
@@ -2022,7 +2031,7 @@ place3:
   cmp #$8000
   bcs :+
   cmp #480
-  bcs @no
+  jcs @no
 : lda sc
   ldy #0
   cmp #SZ0
@@ -2045,7 +2054,7 @@ place3:
   adc u4
   ldx vn
   cpx #MV-2
-  bcs @no
+  jcs @no
   sta v_f,x
   lda t8
   sta v_fl,x

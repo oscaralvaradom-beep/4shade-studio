@@ -1,6 +1,6 @@
 // ---------------- playing inside the editor: the console, its sound, keys, pads and fingers ----------------
 let emu = null, emuRun = false, emuAcc = 0, emuLast = 0, emuErr = '', rumble = 0; const emuCv = mkCv(256, 224), emuImg = emuCv.getContext('2d').createImageData(256, 224), emu32 = new Uint32Array(emuImg.data.buffer), srams = {};
-const RD = (k) => emu.wram[SYM[S.p.genre][k]] | emu.wram[SYM[S.p.genre][k] + 1] << 8, WR = (k, v) => { const a = SYM[S.p.genre][k]; emu.wram[a] = v & 255; emu.wram[a + 1] = v >> 8 & 255; };
+const RD = (k) => emu.wram[SYM[C.engineOf(S.p)][k]] | emu.wram[SYM[C.engineOf(S.p)][k] + 1] << 8, WR = (k, v) => { const a = SYM[C.engineOf(S.p)][k]; emu.wram[a] = v & 255; emu.wram[a + 1] = v >> 8 & 255; };
 const keepSram = () => { if (emu && emu.sram && emu.pid) srams[emu.pid] = emu.sram.slice(); };
 function buildRom(o) { endFloat(); return C.build(S.p, TPL, o); }
 function startEmu() { keepSram(); emuErr = ''; keysDown.clear(); held = 0; let r; try { r = buildRom(S.bon ? { bonus: S.ti, boot: 0 } : S.bootHere ? { boot: S.ti } : {}); } catch (e) { emu = null; emuRun = false; emuErr = e.message; draw(); renderStatus(); return; } emu = new SNES(r.rom, srams[S.p.id] ? srams[S.p.id].slice() : null, actx ? actx.sampleRate : 0); emu.pid = S.p.id; pgWas = ''; emuRun = true; emuLast = performance.now(); emuAcc = 0; padPrev = 0; draw(); renderStatus(r.info); }
