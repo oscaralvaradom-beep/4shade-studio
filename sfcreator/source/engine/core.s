@@ -106,7 +106,7 @@ an_b: .res 2
 an_off: .res 2
 demo: .res 2           ; it plays by itself
 idle: .res 2
-.export oam,txtd,lag
+.export oam,txtd,lag,hit9
 
 .segment "CODE"
 .a16

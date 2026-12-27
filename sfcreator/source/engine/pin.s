@@ -57,6 +57,7 @@ viewtab = 0
   bonrep                ; every so many points, not only once
   bonwh                 ; which one, 0 = one after another
   nbon
+  bonroad               ; those of the third engine, one bit for each
 .endenum
 
 NB = 3*2
@@ -2007,9 +2008,13 @@ want: .res 4
 ; ---------- the game ----------
 game_sub:
 game_nmi: lda BN_ON     ; the bonus has its own part of the blank
-  beq :+
+  beq @x
+  dec
+  bne :+
   jsl ENT2
-: rts
+  rts
+: jsl ENT3
+@x: rts
 game_init: rts
 game_name:              ; the record on the title: where the editor says
   lda cfg+G+PG::recnum*2
@@ -2312,7 +2317,17 @@ bon_go:                 ; once per frame
   lda bonp
   dec
   sta BN_TR
+  tax                   ; and whose it is
+  lda cfg+G+PG::bonroad*2
+: lsr
+  dex
+  bpl :-
+  lda #1
+  sta BN_E
+  bcs :+
   jml ENT2+4
+: inc BN_E
+  jml ENT3+4
 game_back:              ; the points are in BN_S
   AXY16
   ldx #$1FFF

@@ -1,6 +1,9 @@
 ; SFCreator engine: races and flight. The floor is a map of 1024x1024 seen in perspective (mode 7): each line of the screen
 ; has its own matrix, worked out every frame with logarithms. The point of the map under the player is always on line YC.
 .include "defs.inc"
+.ifdef ROAD
+.export r_f
+.endif
 .export save_ok,game_nmi,viewtab
 
 .enum RC                ; words of the header, from G on
@@ -70,6 +73,27 @@
   auto                  ; it goes by itself
   grid                  ; where each one starts: x, y (64 to a dot) and direction, six times
   gridend = grid + 18
+.ifdef ROAD
+  zpos = gridend        ; how far the player is from the camera, in pieces of road (256 = 1)
+  segs                  ; the pieces of the road: curve, half width (128 = tunnel), height
+  nseg
+  width0                ; half width that is 100 %
+  latk                  ; 2048 / width0, *256
+  tuns                  ; the tunnels: first piece, the one after the last. Ends with $FFFF
+  tunh                  ; how high they are
+  rockh                 ; and the mountain
+  traf                  ; 1 = the others are traffic
+  gate                  ; seconds that each checkpoint gives
+  push                  ; how much a curve pulls
+  steerk                ; how much the wheel moves
+  walls                 ; 1 = one cannot leave the road
+  roaddat               ; map of the road and its squares: address, bank, bytes
+  roadbk
+  roadsz
+  tkend
+.else
+  tkend = gridend
+.endif
 .endenum
 
 NR = 6*2                ; the player and five more
@@ -119,13 +143,17 @@ u4: .res 2
 u5: .res 2
 
 .segment "BSS"
+.ifndef ROAD
 m7ab: .res 566*2
 m7cd: .res 566*2
+.else
+m7ab: .res 896*2        ; where the lines of the road look, two lists
+.endif
 m7o: .res 2             ; list that is being made: 0 or BUFSZ
 m7r: .res 2             ; it is ready
 m7x: .res 2
 m7y: .res 2
-tk: .res 112
+tk: .res TK::tkend*2
 nhit: .res 2            ; crashes
 lasth: .res 2           ; when the last one was
 track: .res 2
@@ -160,7 +188,11 @@ go: .res 2              ; count at the start
 msgt: .res 2
 demot: .res 2
 demon: .res 2
+.ifdef ROAD
+otaken: .res 512
+.else
 otaken: .res 128        ; things already taken
+.endif
 vn: .res 2
 v_nx: .res MV           ; what is seen: next one of its distance, drawing, frame, mirrored, place
 v_id: .res MV
@@ -168,19 +200,26 @@ v_f: .res MV
 v_fl: .res MV
 v_x: .res MV
 v_y: .res MV
+.ifndef ROAD
 ox: .res 128            ; the things of the track: place, drawing, kind, height, frames until it is looked at again
 oy: .res 128
 os: .res 128
 okd: .res 128
 oz: .res 128
 osk: .res 128
+.endif
 bk: .res 256             ; things seen, by distance
 why: .res 2
 hudc: .res 16           ; what the scoreboard shows
+.ifdef ROAD
+.include "roadram.inc"
+.endif
 .export r_x,r_y,r_a,r_s,r_l,r_n,r_m,r_mat,sink,go,coins,tur,bst,left,won,place,over,track,r_z,camh,lives
 
 .segment "CODE"
+.ifndef ROAD
 .include "m7tab.inc"
+.endif
 save_ok: lda #0
   rts
 game_init:
@@ -212,7 +251,8 @@ game_sub:               ; the bonus: the pinball comes here with the track in BN
   stz BN_G+2
   lda #1
   sta lives
-  inc BN_ON
+  lda BN_E
+  sta BN_ON
   lda BN_TR
   jsr load_track
   jmp again
@@ -321,6 +361,7 @@ bn_hud:                 ; the points of the game, when they change
   jmp txt_num
 @x: rts
 
+.ifndef ROAD
 game_nmi:               ; in the blank, with the frame ready
   lda m7r
   bne :+
@@ -1000,6 +1041,9 @@ x64: asl
   asl
   rts
 
+.else
+.include "road.inc"
+.endif
 game_start:
   AXY16
   ldx #$1FFF
@@ -1033,7 +1077,11 @@ again:
   ldy demo
   bne :+
   sta go
+.ifdef ROAD
+: lda #$000E
+.else
 : lda #$002E            ; the lists of the lines: matrices, mode and layers
+.endif
   A8
   sta hdman
   A16
@@ -1045,6 +1093,24 @@ again:
 main:
   jsr do_pause
   jsr turn1
+.ifdef ROAD
+  ldy lag               ; it was late: as many turns without drawing (at most three)
+  stz lag
+  cpy #4
+  bcc @lt
+  ldy #3
+@lt: tya
+  beq @nl
+  phy
+  stz padn
+  lda pad
+  sta prevpad
+  jsr turn1
+  ply
+  dey
+  bra @lt
+@nl:
+.else
   lda lag               ; it was late: another turn without drawing, so that time does not slow down
   beq :+
   stz lag
@@ -1054,7 +1120,9 @@ main:
   lda demo
   bne :+
   jsr turn1
-: jsr camera
+:
+.endif
+  jsr camera
   jsr things
   jsr hud
   lda demo
@@ -1294,6 +1362,7 @@ fin: ldy #1
   jmp message
 
 ; ---------- the player ----------
+.ifndef ROAD
 driver:
   ldx #0
   lda sink
@@ -1414,6 +1483,7 @@ steer:                  ; lean goes little by little from -8 to 8
   sta r_a
 @o: rts
 
+.endif
 speed:
   lda cfg+G+RC::vmax*2
   sta u3
@@ -1518,6 +1588,7 @@ boost:
   lda cfg+G+RC::sboost*2
   jmp sfx
 
+.ifndef ROAD
 grip:                   ; where it goes follows where it looks
   lda r_a
   sta u0
@@ -2683,6 +2754,7 @@ me:                     ; the player: always at the same place, higher if it fli
   jmp sprite
 @x: rts
 
+.endif
 ; ---------- the scoreboard ----------
 hud:
   jsr bn_hud
