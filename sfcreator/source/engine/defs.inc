@@ -103,11 +103,13 @@ G = CFG::g0*2
 
 ; the bonus of a pinball: what both engines tell each other, out of the way of the variables of either one
 BN      = $1D80
-BN_ON   = BN            ; the race engine is running
+BN_ON   = BN            ; the race engine is running (1 or 2: which one)
 BN_TR   = BN+2          ; track
 BN_S    = BN+4          ; points of the game: low, high
 BN_G    = BN+8          ; points won here: low, high
-BN_X    = BN+12         ; what the pinball keeps for itself
+BN_E    = BN+12         ; which engine: 1 the second one of the cartridge, 2 the third
+BN_X    = BN+14         ; what the pinball keeps for itself
 ENT2    = $828000       ; doors of the second engine: +0 its part of the blank, +4 starts
+ENT3    = $848000       ; and of the third: races on a map and on a road in the same cartridge
 BACK    = $808007       ; and the one of the first to come back
 .global game_sub,game_back
