@@ -68,6 +68,8 @@
   lend                  ; laps without end
   noring                ; flight without rings
   auto                  ; it goes by itself
+  grid                  ; where each one starts: x, y (64 to a dot) and direction, six times
+  gridend = grid + 18
 .endenum
 
 NR = 6*2                ; the player and five more
@@ -123,7 +125,7 @@ m7o: .res 2             ; list that is being made: 0 or BUFSZ
 m7r: .res 2             ; it is ready
 m7x: .res 2
 m7y: .res 2
-tk: .res 80
+tk: .res 112
 nhit: .res 2            ; crashes
 lasth: .res 2           ; when the last one was
 track: .res 2
@@ -713,7 +715,7 @@ load_track:             ; A = track
   iny
   inx
   inx
-  cpx #TK::auto*2+2
+  cpx #TK::gridend*2
   bne :-
   ldx #0                ; the things, at hand
   ldy tk+TK::objs*2
@@ -925,8 +927,13 @@ begin:                  ; everybody to the line
   inx
   cpx #128
   bne :-
-  ldx #NR-2
-@r: lda tk+TK::sa*2
+  ldx #0
+  txy
+@p: lda tk+TK::grid*2,y ; where the editor put each one, along the road
+  sta r_x,x
+  lda tk+TK::grid*2+2,y
+  sta r_y,x
+  lda tk+TK::grid*2+4,y
   sta r_a,x
   sta r_m,x
   sta r_g,x
@@ -934,66 +941,18 @@ begin:                  ; everybody to the line
   stz r_l,x
   stz r_n,x
   stz r_on,x
-  dex
-  dex
-  bpl @r
-  lda tk+TK::sa*2
-  jsr trig
-  ldx #0
-@p: txa                 ; two rows: the player at the end, at the right
-  beq @r0
+  txa
   lsr
-  dec
+  dec                   ; the player, or a rival of those there are
+  bmi @on
   cmp tk+TK::nriv*2
   bcs @no
-  inc
-@r0: inc r_on,x
-  phx
-  sta u4                ; 0-5
-  and #1
-  eor #1
-  asl
-  dec                   ; -1 or 1
-  sta u3
-  asl
-  asl
-  asl
-  asl
-  sta u3                ; to the side, 16 dots
-  lda u4
-  asl
-  asl
-  adc u4
-  asl
-  asl
-  sta u4                ; ahead, 20 dots for each
-  lda u3
-  jsr mulcos
-  sta u0
-  lda u4
-  jsr mulsin
+@on: inc r_on,x
+@no: tya
   clc
-  adc u0
-  clc
-  adc tk+TK::sx*2
-  jsr x64
-  sta u0
-  lda u3
-  jsr mulsin
-  sta u1
-  lda u4
-  jsr mulcos
-  eor #$FFFF
-  sec
-  adc u1
-  clc
-  adc tk+TK::sy*2
-  jsr x64
-  plx
-  sta r_y,x
-  lda u0
-  sta r_x,x
-@no: inx
+  adc #6
+  tay
+  inx
   inx
   cpx #NR
   bne @p
