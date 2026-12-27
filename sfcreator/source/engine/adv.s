@@ -1,6 +1,8 @@
 ; SFCreator engine: point and click. A cursor, places that can be looked at, used or talked to, a hero that finds
 ; the way by itself, things that are carried, and small programs (rules) that say what happens.
 .include "defs.inc"
+.export viewtab : absolute
+viewtab = 0
 .export save_ok
 .import inj
 

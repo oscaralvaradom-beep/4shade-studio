@@ -1,6 +1,8 @@
 ; SFCreator engine: pinball. The ball is a point that moves over a map already grown by its radius:
 ; every pixel of the table says how deep it is inside something, which way is out and what it is made of.
 .include "defs.inc"
+.export viewtab : absolute
+viewtab = 0
 .export save_ok
 
 .enum PG                ; words of the header, from G on

@@ -1,7 +1,7 @@
 ; SFCreator engine: races and flight. The floor is a map of 1024x1024 seen in perspective (mode 7): each line of the screen
 ; has its own matrix, worked out every frame with logarithms. The point of the map under the player is always on line YC.
 .include "defs.inc"
-.export save_ok,game_nmi
+.export save_ok,game_nmi,viewtab
 
 .enum RC                ; words of the header, from G on
   accel                 ; speeds: 128 = 1/64 of a dot per frame
@@ -24,6 +24,11 @@
   swater
   slap
   demolen
+  yh                    ; the horizon, and what depends on it: see C.build_race
+  foc
+  lfoc
+  skyy
+  top
 .endenum
 
 .enum TK                ; words of a track, in its bank
@@ -876,12 +881,12 @@ load_track:             ; A = track
   stz pic_mode
   stz an_n
   stz hdn
-  stz bg2y
-  dec bg2y
+  lda cfg+G+RC::skyy*2
+  sta bg2y
   ldx #0
   ldy #0
 @h: A8
-  lda #64
+  lda cfg+G+RC::top*2
   cpy #0
   beq :+
   lda lncnt-1,y
@@ -909,6 +914,7 @@ load_track:             ; A = track
   jsr fx_load
   lda lv+LV::music*2
   jmp music
+viewtab: .addr modes,layers,lncnt,m7_cosp,m7_cosn,m7_sinp,m7_sinn ; the horizon of all this can be moved
 modes: .byte 64,$09,1,$07,0
 layers: .byte 64,$16,1,$11,0
 
@@ -2098,7 +2104,7 @@ camera:
   lsr
   lsr
   clc
-  adc #40
+  adc tk+TK::camh*2
   sta camh
 : jsr floor
   lda cco               ; the angle of the camera stays for the drawings
@@ -2396,7 +2402,7 @@ place3:
   tax
   lda lh
   clc
-  adc #LFOC+EXPZ
+  adc cfg+G+RC::lfoc*2 ; (+EXPZ)
   sec
   sbc f:LOGT,x
   tax
@@ -2433,7 +2439,7 @@ place3:
   sec
   adc t4
   clc
-  adc #YH
+  adc cfg+G+RC::yh*2
   sta t6
   lda t5                ; its size
   sec
@@ -2686,7 +2692,7 @@ me:                     ; the player: always at the same place, higher if it fli
   beq @d
   jsr d64
   sta u2
-  lda #FOC              ; at that height
+  lda cfg+G+RC::foc*2   ; at that height
   asl
   tax
   lda f:LOGT,x
