@@ -62,6 +62,8 @@ viewtab = 0
 .endenum
 
 NB = 3*2
+VIDS = 4                ; video screens in a table (a power of 2)
+VSW = 11                ; words of each one
 S_BALL = 0
 S_FLIPL = 1
 S_FLIPR = 2
@@ -172,7 +174,7 @@ xgot: .res 2            ; this ball already won another one
 xtot: .res 2            ; the ones won in this game
 inlane: .res 2          ; launched and still over the plunger
 demon: .res 2
-v_rec: .res 2           ; the video screen of the table: its record, 0 = there is none
+v_rec: .res 2           ; a video screen of the table: its record, 0 = there is none. From here to v_ask, the one that is being looked at
 v_on: .res 2
 v_f: .res 2             ; image that is in video memory
 v_t: .res 2             ; frames until the next one
@@ -183,6 +185,12 @@ v_buf: .res 2           ; which of the two copies is seen
 v_ld: .res 2            ; blocks of the next image already sent, $FFFF = none on its way
 v_nf: .res 2
 v_ask: .res 2           ; a piece asked for it
+vs: .res VIDS*32        ; all of them, in the same order
+v_k: .res 2             ; which one, x 32
+v_c: .res 2
+v_nx: .res 2
+v_rr: .res 2            ; the one that goes first in this frame
+v_bud: .res 2           ; blocks that can still be sent in this frame
 dpad: .res 2
 ai_t: .res 4
 bonp: .res 2            ; bonus that waits, 1 is the first one
@@ -893,8 +901,21 @@ reward:
   lda @t,y
   sta t9
   jmp (t9)
-@t: .word @x,@mu,@ex,@mb,@sv,@jk,@nt,@bo,@bo,@bo,@bo,@bo,@bo,@bo,@bo,@bo,@vi
-@vi: inc v_ask            ; 16 the video screen
+@t: .word @x,@mu,@ex,@mb,@sv,@jk,@nt,@bo,@bo,@bo,@bo,@bo,@bo,@bo,@bo,@bo,@vi,@vi,@vi,@vi,@va
+@vi: tya                ; 16 to 19 a video screen, 20 all of them
+  sec
+  sbc #32
+  asl
+  asl
+  asl
+  asl
+  tax
+  inc vs+(v_ask-v_rec),x
+  jmp @x
+@va:
+.repeat VIDS, i
+  inc vs+i*32+(v_ask-v_rec)
+.endrepeat
   jmp @x
 @bo: tya                ; 7 the next bonus, from 8 on a certain one
   lsr
@@ -1895,8 +1916,21 @@ spr1:                   ; sprite A at t0,t1. Keeps X
   loop
   snd
   imgs                  ; list of blocks: address and bank
+  next                  ; the record of the next screen, 0 = there are no more
 .endenum
-; ---------- the video screen ----------
+; ---------- the video screens ----------
+vid_in: ldx v_k
+.repeat VSW, i
+  lda vs+i*2,x
+  sta v_rec+i*2
+.endrepeat
+  rts
+vid_out: ldx v_k
+.repeat VSW, i
+  lda v_rec+i*2
+  sta vs+i*2,x
+.endrepeat
+  rts
 vid_w:                  ; word Y of its record
   tya
   clc
@@ -1914,10 +1948,32 @@ vid_p0: lda lv+LV::datbk*2
   rts
 vid_init:               ; with the screen off. Y = just after the table's record
   lda [p0],y
+  sta v_nx
+  ldx #(VIDS-1)*32
+: stz vs,x
+  txa
+  sec
+  sbc #32
+  tax
+  bpl :-
+  stz v_rr
+  stz v_k
+@c: lda v_nx
+  beq @x
   sta v_rec
-  bne :+
-  rts
-: stz v_on
+  jsr vid_ini1
+  VW next
+  sta v_nx
+  jsr vid_out
+  lda v_k
+  clc
+  adc #32
+  sta v_k
+  cmp #VIDS*32
+  bcc @c
+@x: rts
+vid_ini1:
+  stz v_on
   stz v_f
   stz v_t
   stz v_dur
@@ -1949,11 +2005,23 @@ vid_init:               ; with the screen off. Y = just after the table's record
   sta t6
   cpx t6
   bcc @l
+  bra vid_pt1
 vid_pts:                ; from how many points: those already made do not count
+  stz v_k
+@k: jsr vid_in
   lda v_rec
-  bne :+
-  rts
-: jsr vid_p0
+  beq @x
+  jsr vid_pt1
+  jsr vid_out
+  lda v_k
+  clc
+  adc #32
+  sta v_k
+  cmp #VIDS*32
+  bcc @k
+@x: rts
+vid_pt1:
+  jsr vid_p0
   stz v_pl
   stz v_ph
   VW when
@@ -2038,9 +2106,20 @@ vid_blk:                ; block X of image A: t4 = address, t5 = bank
   sta t4
   rts
 vid_draw:               ; behind everything else
+  stz v_k
+@k: jsr vid_in
   lda v_rec
   beq @x
   jsr vid_p0
+  jsr vid_dr1
+  lda v_k
+  clc
+  adc #32
+  sta v_k
+  cmp #VIDS*32
+  bcc @k
+@x: rts
+vid_dr1:
   lda v_on
   bne :+
   VW still
@@ -2067,7 +2146,7 @@ vid_draw:               ; behind everything else
   jmp emit_frame
 @x: rts
 vid_step:               ; once per frame
-  lda v_rec
+  lda vs
   bne :+
   rts
 : lda p0
@@ -2075,13 +2154,42 @@ vid_step:               ; once per frame
   lda p0+2
   pha
   jsr vid_p0
-  jsr @go
+  lda #1                ; what fits in the pause of the screen, for all of them
+  ldx an_busy
+  bne :+
+  inc
+: sta v_bud
+  lda v_rr              ; each frame another one goes first
+  clc
+  adc #32
+  and #(VIDS-1)*32
+  tax
+  lda vs,x
+  bne :+
+  ldx #0
+: txa
+  sta v_rr
+  sta v_k
+  lda #VIDS
+  sta v_c
+@k: jsr vid_in
+  lda v_rec
+  beq :+
+  jsr vid_go
+  jsr vid_out
+: lda v_k
+  clc
+  adc #32
+  and #(VIDS-1)*32
+  sta v_k
+  dec v_c
+  bne @k
   pla
   sta p0+2
   pla
   sta p0
   rts
-@go: jsr vid_enough
+vid_go: jsr vid_enough
   bcc @na
   VW when
   cmp #2
@@ -2143,12 +2251,8 @@ vid_step:               ; once per frame
   stz v_ld
   VW spd
   sta v_t
-@send:
-  lda #1
-  ldx an_busy
-  bne :+
-  inc
-: sta t8
+@send: lda v_bud
+  beq @r
 @s: lda v_nf
   ldx v_ld
   jsr vid_blk
@@ -2175,10 +2279,11 @@ vid_step:               ; once per frame
   VW groups
   cmp v_ld
   beq @done
-  dec t8
+  dec v_bud
   bne @s
   rts
-@done: lda v_nf
+@done: dec v_bud
+  lda v_nf
   sta v_f
   lda #$FFFF
   sta v_ld
