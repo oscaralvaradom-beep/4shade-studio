@@ -35,7 +35,7 @@ viewtab = 0
   ptjack
   rtip
   start
-  goal
+  deep                  ; from this depth on the centre of the ball is inside the wall
   friction
   hudpt                 ; what the scoreboard shows: kind, position, letters, number
   barch                 ; what is behind it: solid or nothing
@@ -85,7 +85,11 @@ b_sy: .res NB
 b_sn: .res NB
 b_id: .res NB
 b_lx: .res NB
-b_ly: .res NB
+b_ly: .res NB           ; the last place where it was outside of everything solid
+b_lxf: .res NB
+b_lyf: .res NB
+b_pf: .res NB           ; at the end of the last step it touched nothing
+b_dp: .res NB           ; steps in a row inside something solid
 b_fl: .res NB           ; it lies on a raised flipper
 tb_h: .res 2            ; copy of the table's record
 tb_sx: .res 2
@@ -146,6 +150,8 @@ mat: .res 2
 el: .res 2
 kick: .res 2
 vsurf: .res 2
+under: .res 2           ; 1 = look at what is behind the targets
+fhit: .res 2            ; a flipper pushed it in this step
 dx: .res 2
 dy: .res 2
 al: .res 2
@@ -278,6 +284,8 @@ look:
   bne :+
   rts
 : dec
+  clc
+  adc under             ; the square that follows one with targets is the same without them
   pha
   xba
   and #$00FF
@@ -431,14 +439,89 @@ step:
   ASR
   jsr addxv
   lda b_vy,x
-  ASR
+  bmi :+                ; a long fall must not go over the limit either
+  cmp cfg+G+PG::vmax*2
+  bcc :+
+  lda cfg+G+PG::vmax*2
+  sta b_vy,x
+: ASR
   ASR
   jsr addyv
+  stz fhit
   jsr flippers
+  stz under
   jsr look
-  bne :+
+  beq @free
+  lda mat
+  cmp #6
+  bne @m
+  lda #2                ; a target: when it is down, what counts is what it has behind
+  jsr nearest
+  bcs @m
+  lda q_lit,y
+  beq @m
+  inc under
+  jsr look
+  stz under
+  beq @free
+@m: lda mat
+  cmp #7
+  bcc @solid
+  cmp #12
+  bcs @solid
+  jsr keep              ; a gate or an accelerator
+  bra @act
+@free:
+  lda #1
+  sta b_pf,x
+  stz b_dp,x
+  jmp keep
+@solid:
+  lda dep
+  cmp cfg+G+PG::deep*2
+  bcs @in               ; the centre is inside
+  ldy b_pf,x            ; or it comes out of the other side of something thin:
+  beq @ok               ; it touched nothing before, and it is already going away
+  cmp #2
+  bcc @ok
+  ldy fhit
+  bne @ok
+  jsr vdot
+  bmi @ok
+  cmp #64
+  bcc @ok
+@in:
+  lda b_dp,x            ; (if it cannot be helped the wall pushes it out)
+  cmp #8
+  bcs @act
+  inc b_dp,x
+  lda b_lx,x            ; back to where it was, on its side
+  sta b_x,x
+  lda b_lxf,x
+  sta b_xf,x
+  lda b_ly,x
+  sta b_y,x
+  lda b_lyf,x
+  sta b_yf,x
+  stz dep
+  stz b_pf,x
+  jsr vdot
+  bmi @act
+  lda b_vx,x
+  eor #$FFFF
+  inc
+  sta b_vx,x
+  lda b_vy,x
+  eor #$FFFF
+  inc
+  sta b_vy,x
   rts
-: lda mat
+@ok:
+  jsr keep
+  stz b_dp,x
+@act:
+  stz b_pf,x
+  lda mat
   asl
   tay
   lda mtab,y
@@ -448,6 +531,31 @@ step:
   lda cfg+G+PG::ewall*2
   sta el
   jmp (t9)
+keep:                   ; a good place to go back to
+  lda b_x,x
+  sta b_lx,x
+  lda b_xf,x
+  sta b_lxf,x
+  lda b_y,x
+  sta b_ly,x
+  lda b_yf,x
+  sta b_lyf,x
+  rts
+vdot:                   ; speed of ball X towards ang
+  lda ang
+  clc
+  adc #64
+  and #$00FF
+  tay
+  lda b_vx,x
+  jsr smul
+  sta t4
+  ldy ang
+  lda b_vy,x
+  jsr smul
+  clc
+  adc t4
+  rts
 mtab: .word m_none,m_wall,m_rub,m_sling,m_bump,m_dead,m_target,m_gate,m_up,m_left,m_right,m_down,m_bumpw,m_none,m_none,m_none
 m_none: rts
 m_dead: stz el
@@ -455,6 +563,7 @@ m_wall:
   jsr bounce
 m_push:
   lda dep               ; the centre goes to the edge, half a pixel in
+  beq m_none            ; (it is already back in its place)
   xba
   sec
   sbc #$0080
@@ -514,8 +623,6 @@ m_target:
   lda #2
   jsr nearest
   jcs m_wall
-  lda q_lit,y
-  jne m_none            ; it is down: the ball goes through
   phy
   jsr bounce
   jsr m_push
@@ -532,19 +639,7 @@ m_target:
   ply
   jmp group
 m_gate:                 ; only stops what comes against it
-  lda ang
-  clc
-  adc #64
-  and #$00FF
-  tay
-  lda b_vx,x
-  jsr smul
-  sta t4
-  ldy ang
-  lda b_vy,x
-  jsr smul
-  clc
-  adc t4
+  jsr vdot
   bmi :+
   cmp #128
   jcs m_none
@@ -804,6 +899,7 @@ one_flip:
   asl
   sta vsurf
 @go:
+  inc fhit
   lda f_up
   ldy fi
   beq :+
@@ -1541,6 +1637,9 @@ place:                  ; ball X to the plunger
   stz b_id,x
   stz b_cool,x
   stz b_fl,x
+  stz b_dp,x
+  stz b_pf,x
+  jsr keep
   lda #2
   sta b_on,x
   rts
@@ -1570,8 +1669,8 @@ watch:                  ; every 32 frames, ball X
   cmp #8
   bcs @free
   inc b_id,x
-  lda b_id,x            ; 45 seconds without touching a flipper
-  cmp #85
+  lda b_id,x            ; 80 seconds without touching a flipper
+  cmp #150
   bcs @back
   lda b_x,x
   sec
@@ -1589,7 +1688,7 @@ watch:                  ; every 32 frames, ball X
   bcs @free
   inc b_sn,x
   lda b_sn,x
-  cmp #10
+  cmp #20
   bcs @back
   cmp #3
   bcc @x
@@ -1607,6 +1706,7 @@ watch:                  ; every 32 frames, ball X
   sec
   sbc #$0100
   sta b_vy,x
+  jmp clampv
 @x: rts
 @free:
   stz b_sn,x
@@ -2876,7 +2976,12 @@ lost:                   ; the last ball went down
   jsr sfx
   lda #70
   sta t7x
-: jsr camera
+: jsr controls          ; the flippers still move, they do not freeze half way
+  jsr turn
+  jsr turn
+  jsr turn
+  jsr turn
+  jsr camera
   jsr draw
   jsr hud
   jsr wait
@@ -3208,6 +3313,7 @@ controls:
   clc
   adc b_vx,x
   sta b_vx,x
+  jsr clampv
   inx
   inx
   cpx #NB
@@ -3288,6 +3394,7 @@ after:                  ; once per frame: holes, balls that fall, trapped balls
   bne @roll
   dec b_t,x
   jne @cam2
+  jsr keep
   lda #1                ; out of the hole
   sta b_on,x
   ldy b_h,x
