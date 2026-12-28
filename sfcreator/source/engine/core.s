@@ -2014,6 +2014,11 @@ show_scene:             ; scene A. The screen comes dark and is left dark
   lda f:HBK+$000A,x
   bne :+
 @w: jsr sc_text
+: ldx scx
+  lda f:HBK+$000E,x     ; its sound, + 1
+  beq :+
+  dec
+  jsr sfx
 : jsr fade_in
   ldx scx
   lda f:HBK+$000C,x
