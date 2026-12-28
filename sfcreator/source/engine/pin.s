@@ -172,6 +172,17 @@ xgot: .res 2            ; this ball already won another one
 xtot: .res 2            ; the ones won in this game
 inlane: .res 2          ; launched and still over the plunger
 demon: .res 2
+v_rec: .res 2           ; the video screen of the table: its record, 0 = there is none
+v_on: .res 2
+v_f: .res 2             ; image that is in video memory
+v_t: .res 2             ; frames until the next one
+v_dur: .res 2           ; frames until it goes off, 0 = never
+v_pl: .res 2            ; points that turn it on, 0 = none
+v_ph: .res 2
+v_buf: .res 2           ; which of the two copies is seen
+v_ld: .res 2            ; blocks of the next image already sent, $FFFF = none on its way
+v_nf: .res 2
+v_ask: .res 2           ; a piece asked for it
 dpad: .res 2
 ai_t: .res 4
 bonp: .res 2            ; bonus that waits, 1 is the first one
@@ -882,7 +893,9 @@ reward:
   lda @t,y
   sta t9
   jmp (t9)
-@t: .word @x,@mu,@ex,@mb,@sv,@jk,@nt,@bo,@bo,@bo,@bo,@bo,@bo,@bo,@bo,@bo
+@t: .word @x,@mu,@ex,@mb,@sv,@jk,@nt,@bo,@bo,@bo,@bo,@bo,@bo,@bo,@bo,@bo,@vi
+@vi: inc v_ask            ; 16 the video screen
+  jmp @x
 @bo: tya                ; 7 the next bonus, from 8 on a certain one
   lsr
   sec
@@ -1847,7 +1860,8 @@ draw:
 @mn: inx
   inx
   bra @m
-@e: jmp oam_end
+@e: jsr vid_draw
+  jmp oam_end
 spr1:                   ; sprite A at t0,t1. Keeps X
   phx
   asl
@@ -1862,6 +1876,315 @@ spr1:                   ; sprite A at t0,t1. Keeps X
   bcs :+
   jsr emit_frame
 : plx
+  rts
+
+.enum VR                ; record of a video screen
+  n                     ; images, frames of screen for each
+  spd
+  left
+  top
+  groups                ; blocks of 8 squares in each image
+  adr0                  ; where each of the two copies goes; the same twice if only one fits
+  adr1
+  spr
+  when                  ; 0 always, 1 at some points, 2 every so many points, 3 only as a reward
+  ptl
+  pth
+  dur                   ; frames it lasts, 0 = for good
+  still                 ; off: 1 leaves its first image, 0 nothing
+  loop
+  snd
+  imgs                  ; list of blocks: address and bank
+.endenum
+; ---------- the video screen ----------
+vid_w:                  ; word Y of its record
+  tya
+  clc
+  adc v_rec
+  tay
+  lda [p0],y
+  rts
+.macro VW k
+  ldy #VR::k*2
+  jsr vid_w
+.endmacro
+vid_p0: lda lv+LV::datbk*2
+  sta p0+2
+  stz p0
+  rts
+vid_init:               ; with the screen off. Y = just after the table's record
+  lda [p0],y
+  sta v_rec
+  bne :+
+  rts
+: stz v_on
+  stz v_f
+  stz v_t
+  stz v_dur
+  stz v_ask
+  stz v_buf
+  lda #$FFFF
+  sta v_ld
+  ldx #0                ; the first image, whole
+@l: stx t7
+  lda #0
+  jsr vid_blk
+  VW adr0
+  sta t6
+  lda t7
+  xba
+  asl
+  adc t6
+  tay
+  lda t4
+  sta p0
+  lda t5
+  sta p0+2
+  lda #1024
+  jsr dma_vram
+  jsr vid_p0
+  ldx t7
+  inx
+  VW groups
+  sta t6
+  cpx t6
+  bcc @l
+vid_pts:                ; from how many points: those already made do not count
+  lda v_rec
+  bne :+
+  rts
+: jsr vid_p0
+  stz v_pl
+  stz v_ph
+  VW when
+  beq @on
+  cmp #3
+  bcs @x
+  VW ptl
+  sta v_pl
+  VW pth
+  sta v_ph
+@l: jsr vid_enough
+  bcc @x
+  VW when
+  cmp #1
+  beq @old
+  jsr vid_more
+  bra @l
+@old: stz v_pl
+  stz v_ph
+  VW dur
+  bne @x
+@on: lda #1
+  sta v_on
+  VW spd
+  sta v_t
+@x: rts
+vid_enough:             ; carry: there are enough points
+  lda v_pl
+  ora v_ph
+  beq @n
+  lda sch
+  cmp v_ph
+  bcc @x
+  bne @y
+  lda scl
+  cmp v_pl
+  rts
+@y: sec
+  rts
+@n: clc
+@x: rts
+vid_more:
+  VW ptl
+  clc
+  adc v_pl
+  cmp #10000
+  bcc :+
+  sbc #10000            ; (the carry stays)
+: sta v_pl
+  lda #0
+  rol
+  adc v_ph
+  sta v_ph
+  VW pth
+  clc
+  adc v_ph
+  sta v_ph
+  rts
+vid_blk:                ; block X of image A: t4 = address, t5 = bank
+  stx t5
+  sta $4202             ; 8 x 8: there are 64 images and 8 blocks
+  VW groups
+  A8
+  sta $4203
+  A16
+  VW imgs
+  sta t4
+  lda $4216
+  clc
+  adc t5
+  asl
+  asl
+  adc t4
+  tay
+  lda [p0],y
+  pha
+  iny
+  iny
+  lda [p0],y
+  sta t5
+  pla
+  sta t4
+  rts
+vid_draw:               ; behind everything else
+  lda v_rec
+  beq @x
+  jsr vid_p0
+  lda v_on
+  bne :+
+  VW still
+  beq @x
+: VW left
+  sta t0
+  VW top
+  sec
+  sbc cmy
+  sta t1
+  clc
+  adc #160
+  cmp #224+160
+  bcs @x
+  lda v_buf
+  sta s_fr
+  stz s_fl
+  VW spr
+  asl
+  adc lv+LV::sprpt*2
+  tay
+  lda [spr],y
+  tay
+  jmp emit_frame
+@x: rts
+vid_step:               ; once per frame
+  lda v_rec
+  bne :+
+  rts
+: lda p0
+  pha
+  lda p0+2
+  pha
+  jsr vid_p0
+  jsr @go
+  pla
+  sta p0+2
+  pla
+  sta p0
+  rts
+@go: jsr vid_enough
+  bcc @na
+  VW when
+  cmp #2
+  beq :+
+  stz v_pl
+  stz v_ph
+  bra @start
+: jsr vid_more
+  bra @start
+@na: lda v_ask
+  beq @run
+@start: stz v_ask
+  VW dur
+  sta v_dur
+  lda v_on              ; already on: only more time
+  bne @run
+  inc v_on
+  VW spd
+  sta v_t
+  VW snd
+  jsr sfxx
+  jsr vid_p0
+@run: lda v_on
+  beq @ld
+  lda v_dur
+  beq :+
+  dec
+  sta v_dur
+  bne :+
+  stz v_on
+: lda v_t
+  beq @ld
+  dec v_t
+@ld: lda v_ld
+  bpl @send
+  lda v_on
+  bne @adv
+  lda v_f               ; off: the first image is left ready
+  bne :+
+@r: rts
+: lda #0
+  bra @new
+@adv: lda v_t
+  bne @r
+  VW n
+  cmp #1
+  beq @r
+  dec
+  cmp v_f
+  beq @last
+  lda v_f
+  inc
+  bra @new
+@last: VW loop
+  bne :+
+  stz v_on              ; seen once
+: lda #0
+@new: sta v_nf
+  stz v_ld
+  VW spd
+  sta v_t
+@send:
+  lda #1
+  ldx an_busy
+  bne :+
+  inc
+: sta t8
+@s: lda v_nf
+  ldx v_ld
+  jsr vid_blk
+  ldy #VR::adr1*2       ; to the copy that is not seen
+  lda v_buf
+  beq :+
+  ldy #VR::adr0*2
+: jsr vid_w
+  sta t6
+  lda v_ld
+  xba
+  asl
+  adc t6
+  tax
+  lda t4
+  sta p0
+  lda t5
+  sta p0+2
+  lda #1024
+  ldy #$80
+  jsr dq_add
+  jsr vid_p0
+  inc v_ld
+  VW groups
+  cmp v_ld
+  beq @done
+  dec t8
+  bne @s
+  rts
+@done: lda v_nf
+  sta v_f
+  lda #$FFFF
+  sta v_ld
+  lda v_buf
+  eor #1
+  sta v_buf
   rts
 
 ; ---------- start of a table ----------
@@ -1881,6 +2204,7 @@ load_table:             ; A = table
   inx
   cpx #24
   bne :-
+  jsr vid_init
   ldy tb_pf             ; flippers
   ldx #0
 @f: cpx tb_nf
@@ -2216,6 +2540,7 @@ main:
   jsr movers
   jsr camera
   jsr draw
+  jsr vid_step
   jsr hud
   lda msgt
   beq :+
@@ -2406,6 +2731,7 @@ game_back:              ; the points are in BN_S
   sta scl
   lda BN_S+2
   sta sch
+  jsr vid_pts
   stz bonp
   jsr hi_read
   jsr new_ball
