@@ -420,4 +420,6 @@ rec_loop:               ; after the demonstration: one table each time, and the 
   pla
   jsr rec_base
   jsr rec_see
-@t: jmp title
+@t: lda #4                ; the scenes of the loop
+  jsr scenes
+  jmp title

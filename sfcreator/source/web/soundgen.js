@@ -63,9 +63,12 @@ const P4 = 4, BELL = 14, KINDS = {
   'Magia': (r, j) => { const n = j(60, 6), d = at([3, 4, 5, 7], r()), k = Math.round(j(6, 2.5)); return Array.from({ length: Math.max(3, k) }, (_, i) => [j(3, 1), BELL, n + i * d - (i > 3 ? 12 : 0), 90 - i * 6, j(0, 14)]); },
   'Alarma': (r, j) => { const n = j(58, 8), d = j(6, 3), t = j(9, 4), k = 2 + Math.round(r() * 2); return Array.from({ length: k * 2 }, (_, i) => [t, at([4, 3], r() * .5), i & 1 ? n + d : n, 88, 0]); },
   'Robot': (r, j) => Array.from({ length: Math.max(3, Math.round(j(6, 3))) }, () => [j(3, 1.5), at([4, 3, 4], r()), j(52 + at([0, 7, -5, 12, 3], r()), 14), 84, r() < .6 ? 0 : j(0, 50)]),
-  'Viento': (r, j) => { const n = j(20, 6), k = 6; return Array.from({ length: k }, (_, i) => [j(6, 2), -1, n + Math.sin(i / (k - 1) * Math.PI) * j(7, 3), 40 + Math.sin(i / (k - 1) * Math.PI) * 60, 0]); }
+  'Viento': (r, j) => { const n = j(20, 6), k = 6; return Array.from({ length: k }, (_, i) => [j(6, 2), -1, n + Math.sin(i / (k - 1) * Math.PI) * j(7, 3), 40 + Math.sin(i / (k - 1) * Math.PI) * 60, 0]); },
+  // the mark of a studio: a few notes that go up and one that stays
+  'Logo': (r, j) => { const n = Math.round(j(54, 6)), M = at([[0, 7, 12], [0, 4, 7, 12], [7, 0, 5, 12], [0, 12], [0, 2, 7, 14, 12], [12, 7, 16], [0, 5, 7, 12]], r()), s = at([BELL, BELL, 6, 13, 12, P4], r()), t = j(9, 4); return [...(r() < .35 ? [[4, -1, 9, 80, 0], [8, -1, 5, 46, 0]] : []), ...M.slice(0, -1).map((d, i) => [Math.max(4, t - (i & 1) * 2), s, n + d, 84 + i * 4, 0]), [j(70, 14), s, n + M[M.length - 1], 104, 0], ...(r() < .4 ? [[j(40, 8), s, n + M[M.length - 1] + 12, 50, 0]] : [])]; }
 };
-G.KINDS = Object.keys(KINDS); G.kindOf = (g) => g.kind >= 0 && G.KINDS[g.kind] ? g.kind : Math.floor(rng(g.seed ^ 99)() * G.KINDS.length);
+G.ANY = 11; // by chance only one of the first ones: the seeds that were saved must keep giving the same
+G.KINDS = Object.keys(KINDS); G.kindOf = (g) => g.kind >= 0 && G.KINDS[g.kind] ? g.kind : Math.floor(rng(g.seed ^ 99)() * G.ANY);
 // g = { seed, kind (-1 = any), tempo (percent), tone (semitones), vary, ins }
 G.sfx = (g) => {
   const r = rng(g.seed), v = clamp(g.vary, 0, 100) / 100, L = KINDS[G.KINDS[G.kindOf(g)]](r, (c, d) => c + (r() * 2 - 1) * d * v * 1.6), ins = (s) => g.ins[s] || g.ins[4] || 1;
