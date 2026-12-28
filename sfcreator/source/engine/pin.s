@@ -58,6 +58,7 @@ viewtab = 0
   bonwh                 ; which one, 0 = one after another
   nbon
   bonroad               ; those of the third engine, one bit for each
+  demoat                ; letters of the text of the demonstration
 .endenum
 
 NB = 3*2
@@ -1253,7 +1254,26 @@ movers:
   jmp @l
 
 ; ---------- texts and counters ----------
+demo2:                  ; Z clear: the demonstration writes in the second row, so nobody else does
+  lda demo
+  beq :+
+  lda cfg+G+PG::demorow*2
+  cmp #128
+  bcs @n
+  lda #1
+: rts
+@n: lda #0
+  rts
 message:                ; A = text, for two seconds
+  pha
+  lda cfg+G+PG::msgrow*2
+  cmp #64
+  bne :+
+  jsr demo2
+  beq :+
+  pla
+  rts
+: pla
   phx
   phy
   pha
@@ -1409,6 +1429,13 @@ info:                   ; the second row and the place of the bar, after a messa
   sta hudd
   jmp hud
 gauge:
+  lda cfg+G+PG::gpos*2
+  cmp #1
+  bne :+
+  jsr demo2
+  beq :+
+  rts
+:
   lda #20
   sta msgt
   lda charge            ; only when it changes: the text goes to the screen by quarters
@@ -2573,12 +2600,12 @@ demo_chk:               ; does not come back if somebody did
   beq @on
   cmp #44
   bne @x
-  ldx cfg+G+PG::demorow*2
-  jmp row_clear
-@on: lda #$2400
+  ldy #7                ; the same in blanks: beside it there may be the scoreboard
+  bra @w
+@on: ldy #29
+@w: lda cfg+G+PG::demoat*2
   sta t0
   ldx cfg+G+PG::demorow*2
-  ldy #29
   jmp txt_str
 @x: rts
 @go: stz demo
