@@ -198,6 +198,8 @@ start:
   jmp game_start
 : lda #0                ; the logos, only on switching on
   jsr scenes
+  lda #4                ; and those of the loop, which come back after the records
+  jsr scenes
   jmp title
 
 ; ---------- interrupts ----------
@@ -1965,8 +1967,13 @@ scb: .res 2
 scp: .res 2             ; where the next one is written, and the start of its row
 scr: .res 2
 scf: .res 2             ; all the rest at once
+scloop: .res 2          ; in the loop: with their own time, the words at once, and a button leaves all of them
 .segment "CODE"
-scenes:                 ; A = 0 the logos, 2 the opening
+scenes:                 ; A = 0 the logos, 2 the opening, 4 the loop of the title
+  pha
+  and #4
+  sta scloop
+  pla
   clc
   adc cfg+CFG::scnpt*2
   tax
@@ -1981,7 +1988,8 @@ scenes:                 ; A = 0 the logos, 2 the opening
   jsr show_scene
   lda scskip
   beq @l
-@x: rts
+@x: stz scloop
+  rts
 show_scene:             ; scene A. The screen comes dark and is left dark
   asl
   asl
@@ -1990,7 +1998,7 @@ show_scene:             ; scene A. The screen comes dark and is left dark
   clc
   adc cfg+CFG::scnpt*2
   clc
-  adc #4
+  adc #6
   sta scx
   stz scskip
   tax
@@ -2001,11 +2009,16 @@ show_scene:             ; scene A. The screen comes dark and is left dark
   bmi :+                ; the song that was playing goes on
   jsr music
 : ldx scx
+  lda scloop
+  bne @w
   lda f:HBK+$000A,x
   bne :+
-  jsr sc_text
+@w: jsr sc_text
 : jsr fade_in
   ldx scx
+  lda f:HBK+$000C,x
+  ldy scloop
+  bne @t
   lda f:HBK+$000A,x
   beq :+
   jsr sc_type
@@ -2019,12 +2032,15 @@ show_scene:             ; scene A. The screen comes dark and is left dark
 @t: sta scn
 : jsr wait
   jsr pressed
-  bne @e
+  bne @p
   dec scn
   bne :-
+  bra @e
+@p: lda scloop
+  bne @a
 @e: lda padn
   and #$1000
-  sta scskip
+@a: sta scskip
 @o: jmp fade_out
 sc_text:                ; all the words
   lda f:HBK+$0004,x
