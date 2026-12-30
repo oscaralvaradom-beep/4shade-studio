@@ -1,6 +1,6 @@
 // ---------------- effects of a picture: how it comes and goes, waves, tint and a drawing in mode 7 ----------------
 // key: 'title', 'over', 'end', 'x3' (scene), 'r2' (room), 't0' (table)
-const isTb = (k) => /^t\d/.test(k), fxOwn = (k) => SCRS[k] ? S.p[k] : k[0] === 'x' ? S.p.scenes[+k.slice(1)] : k[0] === 'r' ? S.p.rooms[+k.slice(1)] : (S.p.tables || S.p.tracks)[+k.slice(1)], fxSet = (k, q) => { const o = fxOwn(k); o.fx = { ...o.fx, ...q }; };
+const isTb = (k) => /^t\d/.test(k), fxOwn = (k) => SCRS[k] ? S.p[k] : k[0] === 'x' ? S.p.scenes[+k.slice(1)] : k[0] === 'r' ? S.p.rooms[+k.slice(1)] : (S.p.tables || S.p.tracks || S.p.stages)[+k.slice(1)], fxSet = (k, q) => { const o = fxOwn(k); o.fx = { ...o.fx, ...q }; };
 const fxGo = (k, v = true) => { S.fxp = v; fxT0 = performance.now(); openArt(k); }; // the effects of a screen take the place of its drawing panel
 const fxM7 = (o) => o.m7 && !o.m7.off ? o.m7 : null, colPick = (get, set, n = '') => el('label', { class: 'hudc' }, el('input', { type: 'color', value: css(get() | 0x8000), onchange: (e) => ed(() => set(C.hex(e.target.value))) }), n);
 const TINTK = [[0, 'Filtro de luz (noche, atardecer)'], [1, 'Niebla (cubre con el color)']], TINTS = [['Noche', '#6078ff', 60, 0], ['Atardecer', '#ff9850', 55, 0], ['Recuerdo', '#e8c890', 70, 0], ['Peligro', '#ff4040', 55, 0], ['Veneno', '#60ff60', 50, 0], ['Neblina', '#a8b0c0', 40, 1]];

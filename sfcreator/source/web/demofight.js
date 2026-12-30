@@ -8,8 +8,8 @@ const base = (id) => { const p = { genre: 'fight', id, title: { text: 'Mini Kick
 const seq = (p, f, k, n, frames, o) => { p.sprites[f + '_' + k] = { name: n, frames: cp(frames), speed: 9, ...o }; };
 D.fighters = (p) => {
   const K = art('fighter'), add = (f, name, L, o) => { p.fighters.push(F.newFighter(f, name, o)); seq(p, f, 'idle', name + ': En guardia', L); };
-  add('kp', 'Peleador', K.slice(0, 4), { body: 9, end: 'EL TEMPLO ES TUYO.\nEL MAESTRO SONRIE.' }); seq(p, 'kp', 'mk', 'Peleador: Patada media', [K[4]]); seq(p, 'kp', 'mp', 'Peleador: Puño medio', [K[5]]); seq(p, 'kp', 'ko', 'Peleador: Caída', [K[6]]);
-  p.fighters[0].mv = { mk: { reach: 4 }, hk: { reach: 4 }, lk: { reach: 4 }, super: { move: 3, proj: 'fball', pspd: 64 } };
+  add('kp', 'Peleador', K.slice(0, 4), { body: 9, end: 'EL TEMPLO ES TUYO.\nEL MAESTRO SONRIE.' }); seq(p, 'kp', 'mk', 'Peleador: Patada media', [K[4]]); seq(p, 'kp', 'mp', 'Peleador: Puño medio', [K[5]]); seq(p, 'kp', 's1', 'Peleador: Especial 1', [K[5]]); seq(p, 'kp', 'ko', 'Peleador: Caída', [K[6]]);
+  p.fighters[0].mv = { mk: { reach: 4 }, hk: { reach: 4 }, lk: { reach: 4 }, s1: { proj: 'fball', pspd: 48 }, super: { move: 3, proj: 'fball', pspd: 64 } };
 };
 // the two from the backgrounds, as rivals: they only have their guard, so they hit by lunging
 D.rivals = (p) => {

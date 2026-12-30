@@ -44,7 +44,7 @@ viewtab = 0
   demoat
   story                 ; list (bank $81): rival, stage, text; and how many
   nstory
-  boots                 ; to try: the two fighters
+  boots                 ; to try and for the demonstration: the two fighters
   size
 .endenum
 .enum FR                ; record of a fighter
@@ -646,9 +646,10 @@ demo_go:
   bra :-
 : lda #MD::cpu
   sta mode
-  jsr anyf
+  ldx cfg+G+FG::boots*2
+  lda f:HBK,x
   sta ch1
-  jsr other
+  lda f:HBK+2,x
   sta ch2
   lda #2
   sta lvlc
