@@ -96,11 +96,11 @@ sprt_: .res 2
 an_n: .res 2           ; moving pictures: how many frames (0 = still), frames of screen for each,
 an_spd: .res 2
 an_tabs: .res 8        ; their tables of strips
-an_spans: .res 2       ; and what changes in each row: first byte, bytes
+an_ops: .res 4         ; and the list of what changes on the way to each of them
 an_t: .res 2
 an_f: .res 2
 an_busy: .res 2
-an_row: .res 2         ; next row to refresh
+an_op: .res 2          ; next piece to refresh
 an_top: .res 2         ; first of the 32 rows that are in video memory
 an_b: .res 2
 an_off: .res 2
@@ -464,7 +464,7 @@ an_init:               ; A = picture
   inx
   iny
   iny
-  cpy #14
+  cpy #16
   bne :-
   lda an_spd
   sta an_t
@@ -496,47 +496,81 @@ an_step:               ; changes the frame of the picture, as many rows per blan
   tax
   lda an_tabs,x
   sta pic_tab          ; rows that come in from now on are already of this frame
-  lda an_top
-  sta an_row
+  lda p1
+  pha
+  lda p1+2
+  pha
+  lda an_ops
+  sta p1
+  lda an_ops+2
+  sta p1+2
+  txy
+  lda [p1],y
+  sta an_op
   inc an_busy
+  bra @g2
 @go:
-  lda #3072
+  lda p1
+  pha
+  lda p1+2
+  pha
+  lda an_ops
+  sta p1
+  lda an_ops+2
+  sta p1+2
+@g2:
+  lda #4*1136          ; each piece costs its bytes and the time to start it
   ldx dqn
-  beq :+
-  lda #1024
+  bne :+
+  ldx dyn+4
+  bne :++
+  ldx txtd
+  bne :++
+  ldx wvn
+  bne :++
+  bra :+++
+: lda #1136
   cpx #21
-  jcs @x
+  jcs @y
+  bra :++
+: lda #3*1136
 : sta an_b
-@l: lda an_row
+@l: ldy an_op          ; row, first tile, bytes
+  lda [p1],y
+  and #$FF
+  cmp #$FF
+  beq @done
+  sta t1
   sec
   sbc an_top
-  bpl :+
-  lda an_top
-  sta an_row
-  lda #0
-: cmp #32
+  bcc @n               ; above what is in memory: when it comes in it will be the new one
+  cmp #32
   bcs @done
-  lda an_row
-  cmp pic_h
-  bcs @done
-  asl
-  asl
-  adc an_spans
-  tax
-  lda f:HBK+$0002,x
-  beq @n
+  iny
+  iny
+  lda [p1],y
   sta t0
   lda an_b
   sec
   sbc t0
-  bcc @x
-  ldy dqn
-  cpy #150
-  bcs @x
+  bcc @y
+  sbc #112
+  bcs :+
+  lda #0
+: ldx dqn
+  cpx #150
+  bcs @y
   sta an_b
-  lda f:HBK+$0000,x
-  sta t1
-  lda an_row
+  dey
+  lda [p1],y
+  and #$FF
+  asl
+  asl
+  asl
+  asl
+  asl
+  sta t2
+  lda t1
   asl
   asl
   adc pic_tab
@@ -545,24 +579,31 @@ an_step:               ; changes the frame of the picture, as many rows per blan
   sta p0+2
   lda f:HBK+$0000,x
   clc
-  adc t1
+  adc t2
   sta p0
-  lda an_row
+  lda t1
   and #31
   xba
   asl
-  lsr t1
+  lsr t2
   clc
-  adc t1
+  adc t2
   adc #V_BG
   tax
   lda t0
   ldy #$80
   jsr dq_add
-@n: inc an_row
-  bra @l
+@n: lda an_op
+  clc
+  adc #4
+  sta an_op
+  jmp @l
 @done:
   stz an_busy
+@y: pla
+  sta p1+2
+  pla
+  sta p1
 @x: rts
 
 wait:                  ; ends the frame: shows it and waits for the next one
