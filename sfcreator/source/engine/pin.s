@@ -62,6 +62,7 @@ viewtab = 0
 .endenum
 
 NB = 3*2
+DECOS = 32              ; ornaments in a table
 VIDS = 4                ; video screens in a table (a power of 2)
 VSW = 11                ; words of each one
 S_BALL = 0
@@ -197,6 +198,12 @@ v_c: .res 2
 v_nx: .res 2
 v_rr: .res 2            ; the one that goes first in this frame
 v_bud: .res 2           ; blocks that can still be sent in this frame
+d_n: .res 2             ; ornaments of the table: how many, x 2, and their records
+d_p: .res 2
+d_fr: .res 2            ; some of them go in front of everything
+d_w: .res 2             ; which ones are being drawn
+d_t: .res DECOS*2       ; frames of screen until the next image
+d_f: .res DECOS*2       ; image
 dpad: .res 2
 ai_t: .res 4
 bonp: .res 2            ; bonus that waits, 1 is the first one
@@ -1838,6 +1845,11 @@ focus: .res 2
 draw:
   jsr oam_begin
   stz s_pr
+  lda d_fr
+  beq :+
+  lda #1
+  jsr deco_draw
+:
   ldx #0
 @b: lda b_on,x
   beq :+
@@ -1981,7 +1993,9 @@ draw:
 @mn: inx
   inx
   bra @m
-@e: jsr vid_draw
+@e: lda #0
+  jsr deco_draw
+  jsr vid_draw
   jmp oam_end
 spr1:                   ; sprite A at t0,t1. Keeps X
   phx
@@ -2018,6 +2032,129 @@ spr1:                   ; sprite A at t0,t1. Keeps X
   imgs                  ; list of blocks: address and bank
   next                  ; the record of the next screen, 0 = there are no more
 .endenum
+; ---------- ornaments: they only move in their place ----------
+.enum DC                ; record
+  spr
+  left
+  top
+  spd                   ; frames of screen for each image
+  n                     ; images
+  first                 ; the one it starts with
+  front
+  size
+.endenum
+deco_init:              ; Y = where the address of the list is, in the table's record
+  stz d_n
+  stz d_fr
+  lda [p0],y
+  beq @x
+  tay
+  lda [p0],y
+  asl
+  sta d_n
+  iny
+  iny
+  sty d_p
+  ldx #0
+@l: phy
+  tya
+  clc
+  adc #DC::spd*2
+  tay
+  lda [p0],y
+  sta d_t,x
+  iny
+  iny
+  iny
+  iny
+  lda [p0],y
+  sta d_f,x
+  iny
+  iny
+  lda [p0],y
+  tsb d_fr
+  pla
+  clc
+  adc #DC::size*2
+  tay
+  inx
+  inx
+  cpx d_n
+  bcc @l
+@x: rts
+deco_draw:              ; A = 1 those in front, 0 the others, and then the clock of all of them goes on
+  sta d_w
+  ldx d_n
+  beq @x
+  jsr vid_p0
+  ldx #0
+  ldy d_p
+@l: phy
+  lda d_w
+  bne @see
+  dec d_t,x
+  bne @see
+  tya
+  clc
+  adc #DC::spd*2
+  tay
+  lda [p0],y
+  sta d_t,x
+  iny
+  iny
+  lda d_f,x
+  inc
+  cmp [p0],y
+  bcc :+
+  lda #0
+: sta d_f,x
+@see:
+  lda 1,s
+  clc
+  adc #DC::front*2
+  tay
+  lda [p0],y
+  cmp d_w
+  bne @n
+  lda 1,s
+  tay
+  iny
+  iny
+  lda [p0],y
+  sta t0
+  iny
+  iny
+  lda [p0],y
+  sec
+  sbc cmy
+  sta t1
+  clc
+  adc #128
+  cmp #224+128
+  bcs @n
+  lda d_f,x
+  sta s_fr
+  stz s_fl
+  phx
+  lda 3,s
+  tay
+  lda [p0],y
+  asl
+  adc lv+LV::sprpt*2
+  tay
+  lda [spr],y
+  tay
+  jsr emit_frame
+  plx
+@n: pla
+  clc
+  adc #DC::size*2
+  tay
+  inx
+  inx
+  cpx d_n
+  bcc @l
+@x: rts
 ; ---------- the video screens ----------
 vid_in: ldx v_k
 .repeat VSW, i
@@ -2409,7 +2546,12 @@ load_table:             ; A = table
   inx
   cpx #24
   bne :-
+  phy
   jsr vid_init
+  ply
+  iny
+  iny
+  jsr deco_init
   ldy tb_pf             ; flippers
   ldx #0
 @f: cpx tb_nf
