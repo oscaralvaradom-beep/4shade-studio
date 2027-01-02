@@ -59,6 +59,7 @@ viewtab = 0
   nbon
   bonroad               ; those of the third engine, one bit for each
   demoat                ; letters of the text of the demonstration
+  tiltt                 ; frames that the flippers stay locked after a foul, $FFFF = until the ball is lost
 .endenum
 
 NB = 3*2
@@ -3422,6 +3423,21 @@ controls:
   inx
   cpx #4
   bne @h
+  lda tilted            ; a foul passes, and until then it is always written on the screen
+  beq @nt
+  cmp #$FFFF
+  beq :+
+  dec tilted
+  beq @te
+: lda msgt
+  bne @nt
+  lda #18
+  jsr message
+  bra @nt
+@te: stz tiltv
+  lda #1
+  sta msgt
+@nt:
   ; push the machine
   lda tiltv
   beq :+
@@ -3435,7 +3451,12 @@ controls:
   lda padn
   and #$0840
   beq @x
-  lda tilted
+  cmp #$0800            ; a cross that leans while it moves a flipper is not a push
+  bne :+
+  lda pad
+  and #$0300
+  bne @x
+: lda tilted
   bne @x
   lda #6
   sta shake
@@ -3464,7 +3485,8 @@ controls:
   beq @x
   cmp tiltv
   bcs @x
-  inc tilted
+  lda cfg+G+PG::tiltt*2
+  sta tilted
   lda #18
   jsr message
   lda #3
